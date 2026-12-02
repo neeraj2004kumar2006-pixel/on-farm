@@ -4,6 +4,7 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const express = require('express');
 const axios = require('axios');
 const { chromium } = require('playwright');
@@ -13,14 +14,15 @@ const { spawn } = require('child_process');
 
 const CLIENT_VERSION = '1.0.0';
 const PANEL_PORT = 3789;
-const CDP_PORT = 9222;
 
+const IS_PACKAGED_ASAR = __dirname.includes('app.asar');
 const CLIENT_BASE_DIR = fs.existsSync(path.join(__dirname, 'public')) ? __dirname : path.join(__dirname, '..');
+const RUNTIME_DATA_DIR = (IS_PACKAGED_ASAR && process.env.ONFARM_USER_DATA) ? process.env.ONFARM_USER_DATA : CLIENT_BASE_DIR;
 
 // Cloud backend URL (Points to 24/7 Vercel Cloud Server)
 const CLOUD_URL = process.env.ONFARM_CLOUD_URL || 'https://on-farm.vercel.app';
-const SESSION_CACHE_FILE = path.join(CLIENT_BASE_DIR, 'user-session.json');
-const TX_HISTORY_FILE = path.join(CLIENT_BASE_DIR, 'transaction_history.json');
+const SESSION_CACHE_FILE = path.join(RUNTIME_DATA_DIR, 'user-session.json');
+const TX_HISTORY_FILE = path.join(RUNTIME_DATA_DIR, 'transaction_history.json');
 
 // Helper to record transaction / deduction locally on operator PC
 function appendLocalTransaction(tx) {
@@ -134,11 +136,51 @@ function findChromeExecutable() {
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
     path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
   ];
   for (const p of possiblePaths) {
-    if (fs.existsSync(p)) return p;
+    if (p && fs.existsSync(p)) return p;
   }
   return null;
+}
+
+let browserInstance = null;
+let browserContext = null;
+let activeCdpPort = null;
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function isValidCdpPort(port) {
+  if (!port || Number.isNaN(Number(port))) return false;
+  try {
+    const res = await axios.get(`http://127.0.0.1:${port}/json/version`, { timeout: 1200 });
+    return Boolean(res.status === 200 && res.data && res.data.webSocketDebuggerUrl);
+  } catch {
+    return false;
+  }
+}
+
+function readDevToolsActivePort(profileDir) {
+  try {
+    const p = path.join(profileDir, 'DevToolsActivePort');
+    if (!fs.existsSync(p)) return null;
+    const firstLine = fs.readFileSync(p, 'utf8').split(/\r?\n/)[0].trim();
+    const port = parseInt(firstLine, 10);
+    return Number.isFinite(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
 }
 
 async function saveWorkbookAtomic(wb, targetPath, maxTries = 5) {
@@ -183,47 +225,98 @@ async function connectBrowser() {
   if (browserInstance) {
     try {
       await browserContext.pages();
-      return;
+      return { launched: false };
     } catch {
       browserInstance = null;
       browserContext = null;
     }
   }
 
-  const profileDir = path.join(CLIENT_BASE_DIR, '..', 'browser-profile');
-  let alreadyRunning = false;
-  try {
-    const res = await axios.get(`http://localhost:${CDP_PORT}/json/version`, { timeout: 1500 });
-    if (res.status === 200) alreadyRunning = true;
-  } catch { /* not running */ }
+  const profileDir = IS_PACKAGED_ASAR
+    ? path.join(RUNTIME_DATA_DIR, 'browser-profile')
+    : path.join(CLIENT_BASE_DIR, '..', 'browser-profile');
+  fs.mkdirSync(profileDir, { recursive: true });
 
-  if (!alreadyRunning) {
+  // 1. Reuse existing On-Farm CDP session if still alive
+  let cdpPort = null;
+  if (activeCdpPort && await isValidCdpPort(activeCdpPort)) {
+    cdpPort = activeCdpPort;
+  } else {
+    const lockExists = fs.existsSync(path.join(profileDir, 'lockfile')) || fs.existsSync(path.join(profileDir, 'SingletonLock'));
+    const profilePort = lockExists ? readDevToolsActivePort(profileDir) : null;
+    if (profilePort && await isValidCdpPort(profilePort)) {
+      cdpPort = profilePort;
+    }
+  }
+
+  let launched = false;
+  if (!cdpPort) {
     const chromePath = findChromeExecutable();
     if (!chromePath) {
       throw new Error('Google Chrome was not found on this computer. Please install Google Chrome to continue.');
     }
 
-    log(`Launching Chrome: ${chromePath}`);
+    // Use a guaranteed free loopback port to avoid collisions (e.g. port 9222 already in use)
+    cdpPort = await findFreePort();
+    launched = true;
+    log(`Launching browser (${path.basename(chromePath)}) on port ${cdpPort}...`);
+
+    let spawnError = null;
+    let childExited = false;
+    let childExitCode = null;
+
     const child = spawn(chromePath, [
-      `--remote-debugging-port=${CDP_PORT}`,
+      `--remote-debugging-port=${cdpPort}`,
       `--user-data-dir=${profileDir}`,
       '--no-first-run',
+      '--no-default-browser-check',
       '--start-maximized',
       'https://pmfby.gov.in',
     ], { detached: true, stdio: 'ignore' });
+
+    child.on('error', (err) => { spawnError = err; });
+    child.on('exit', (code) => { childExited = true; childExitCode = code; });
     child.unref();
 
-    for (let i = 0; i < 20; i++) {
-      await new Promise(r => setTimeout(r, 1000));
-      try {
-        const r = await axios.get(`http://localhost:${CDP_PORT}/json/version`, { timeout: 1000 });
-        if (r.status === 200) { log('Chrome browser ready!'); break; }
-      } catch { /* wait */ }
+    let ready = false;
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 400));
+      if (spawnError) {
+        throw new Error(`Failed to start browser: ${spawnError.message}`);
+      }
+      if (await isValidCdpPort(cdpPort)) {
+        ready = true;
+        log('Chrome browser ready!');
+        break;
+      }
+      // If Chrome handed off to an already-open window using browser-profile, check its DevToolsActivePort
+      if (childExited) {
+        const handedOffPort = readDevToolsActivePort(profileDir);
+        if (handedOffPort && await isValidCdpPort(handedOffPort)) {
+          cdpPort = handedOffPort;
+          ready = true;
+          log('Connected to existing On-Farm browser window!');
+          break;
+        }
+        if (i >= 3) {
+          throw new Error(`Browser exited (code ${childExitCode}) before opening debugging port. If an older automation Chrome window is already open, please close it and click Launch PMFBY Browser again.`);
+        }
+      }
+    }
+
+    if (!ready) {
+      throw new Error(`Browser launched but did not respond on local port ${cdpPort} in time. Please try again.`);
     }
   }
 
-  browserInstance = await chromium.connectOverCDP(`http://localhost:${CDP_PORT}`);
+  activeCdpPort = cdpPort;
+  browserInstance = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
+  browserInstance.on('disconnected', () => {
+    browserInstance = null;
+    browserContext = null;
+  });
   browserContext = browserInstance.contexts()[0] || await browserInstance.newContext();
+  return { launched };
 }
 
 async function getActivePage() {
@@ -233,8 +326,11 @@ async function getActivePage() {
     const url = p.url();
     return !url.startsWith('about:') &&
       !url.startsWith('chrome:') &&
+      !url.startsWith('chrome-error:') &&
       !url.startsWith('http://localhost') &&
-      !url.startsWith('https://localhost');
+      !url.startsWith('https://localhost') &&
+      !url.startsWith('http://127.0.0.1') &&
+      !url.startsWith('https://127.0.0.1');
   });
 
   if (!formPages.length) {
@@ -401,10 +497,9 @@ async function executeAutomation() {
           await page.waitForTimeout(1500);
           await formActions.selectRadio(page, r.FarmerName);
           await formActions.clickPopupSubmit(page);
+          await formActions.clickAddCrop(page);
           if (isLastRow) {
             await formActions.clickSubmit(page);
-          } else {
-            await formActions.clickAddCrop(page);
           }
         }
 
@@ -741,25 +836,30 @@ function startControlPanel() {
 
   app.post('/launch-browser', async (req, res) => {
     try {
-      await connectBrowser();
+      const { launched } = await connectBrowser();
       if (browserContext) {
         const pages = browserContext.pages();
         const pmfbyPage = pages.find(p => p.url().includes('pmfby.gov.in'));
         if (pmfbyPage) {
-          await pmfbyPage.bringToFront();
+          await pmfbyPage.bringToFront().catch(() => {});
         } else if (pages.length > 0) {
-          await pages[0].goto('https://pmfby.gov.in');
-          await pages[0].bringToFront();
+          const targetPage = pages[0];
+          await targetPage.bringToFront().catch(() => {});
+          const currentUrl = targetPage.url() || '';
+          if (!launched || currentUrl === 'about:blank' || currentUrl.startsWith('chrome://newtab') || currentUrl.startsWith('edge://newtab')) {
+            await targetPage.goto('https://pmfby.gov.in', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+          }
         } else {
           const newP = await browserContext.newPage();
-          await newP.goto('https://pmfby.gov.in');
-          await newP.bringToFront();
+          await newP.bringToFront().catch(() => {});
+          await newP.goto('https://pmfby.gov.in', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
         }
       }
       state.lastError = null;
       res.json({ ok: true, message: 'Browser launched successfully.' });
     } catch (err) {
       state.lastError = err.message;
+      log(`Browser launch failed: ${err.message}`);
       res.status(500).json({ ok: false, message: err.message });
     }
   });
@@ -1078,7 +1178,7 @@ function startControlPanel() {
       if (verifyRes.data.ok) {
         appendLocalTransaction({
           type: verifyRes.data.plan === 'MONTHLY_PASS' ? 'MONTHLY_PASS' : 'WALLET_RECHARGE',
-          amount: verifyRes.data.amount || (verifyRes.data.plan === 'MONTHLY_PASS' ? 699 : 1.00),
+          amount: verifyRes.data.amount || (verifyRes.data.plan === 'MONTHLY_PASS' ? 499 : 1.00),
           status: 'SUCCESS',
           balance: state.walletBalance,
           details: { orderId, plan: verifyRes.data.plan }

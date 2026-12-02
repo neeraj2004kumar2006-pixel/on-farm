@@ -153,6 +153,7 @@ async function clickPopupSubmit(page, log) {
     await submitBtn.waitFor({ state: 'visible', timeout: 5000 });
     await submitBtn.click();
     await page.getByText('Already Insured Area (Farmer)').waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
   } catch {
     // Popup nahi aaya — continue
   }
@@ -161,44 +162,55 @@ async function clickPopupSubmit(page, log) {
 async function clickAddCrop(page, log) {
   const btn = page.getByRole('button', { name: /Add Crop or Survey Number/i }).first();
   await btn.waitFor({ state: 'visible', timeout: 10000 });
+  for (let i = 0; i < 15; i++) {
+    if (!(await btn.isDisabled().catch(() => false))) break;
+    await page.waitForTimeout(300);
+  }
   await btn.click();
-  await page.waitForTimeout(800);
+  if (log) log('+ Add Crop or Survey Number clicked');
+  await page.waitForTimeout(1000);
 }
 
 async function clickSubmit(page, log) {
-  // Multi-selector fallback to fix last row submit timeout
   const candidates = [
-    page.getByRole('button', { name: 'Submit' }).last(),
+    page.getByRole('button', { name: /^Preview$/i }).last(),
+    page.locator('button:has-text("Preview")').last(),
+    page.getByRole('button', { name: /^Submit$/i }).last(),
     page.locator('button:has-text("Submit")').last(),
     page.locator('input[type="submit"]').last(),
-    page.getByRole('button', { name: /Save|Final/i }).last(),
+    page.getByRole('button', { name: /Save|Proceed|Final/i }).last(),
   ];
 
   for (const btn of candidates) {
     if (await btn.count()) {
+      const isVis = await btn.isVisible().catch(() => false);
+      if (!isVis) continue;
       await btn.click();
-      if (log) log('Final Submit clicked successfully!');
+      if (log) log('Preview / Submit button clicked successfully!');
       return;
     }
   }
-  throw new Error('Final Submit button portal par nahi mila.');
+  throw new Error('Final Submit / Preview button portal par nahi mila.');
 }
 
 async function processFarmerRow(page, row, isLastRow, log) {
   const cropSel = await selectCrop(page, row.Crop, log);
   await selectSowingDate(page, row.SowingDateRaw, log);
   await selectOwnership(page, row.Ownership, cropSel, log);
-  await fillKhata(page, row.KhataNo, log);
-  await fillKhasra(page, row.KhasraNo, log);
+  // PMFBY portal HTML swaps the field name attributes:
+  // Visual "Plot No.*" is input[name="Khata No"] -> must receive row.KhasraNo
+  // Visual "Khata No.*" is input[name="Khasra No"] -> must receive row.KhataNo
+  await fillKhata(page, row.KhasraNo, log);
+  await fillKhasra(page, row.KhataNo, log);
   await clickVerify(page, log);
   await page.waitForTimeout(1500);
   await selectRadio(page, row.FarmerName, log);
   await clickPopupSubmit(page, log);
 
+  // Add verified row into the summary table, then open Preview on the last row
+  await clickAddCrop(page, log);
   if (isLastRow) {
     await clickSubmit(page, log);
-  } else {
-    await clickAddCrop(page, log);
   }
 }
 

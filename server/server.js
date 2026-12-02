@@ -304,7 +304,7 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // -------------------------------------------------------------------------
-// 2. CASHFREE PAYMENTS (₹1/KILA WALLET & ₹699/MONTH SUBSCRIPTION)
+// 2. CASHFREE PAYMENTS (₹1/KILA WALLET & ₹499/MONTH SUBSCRIPTION)
 // -------------------------------------------------------------------------
 
 /**
@@ -316,13 +316,16 @@ app.post('/api/pay/create-order', async (req, res) => {
     return res.status(400).json({ ok: false, message: 'userId and type are required' });
   }
 
-  let amount = 699.00;
+  let amount = 499.00;
   let orderNote = 'On-Farm 30-Day Unlimited Subscription Pass';
 
   if (type === 'WALLET_RECHARGE') {
-    // Strictly cap recharge bounds: Min ₹1, Max ₹10,000
-    const rawAmt = Number(customAmount || 10.00);
-    amount = Math.min(10000.00, Math.max(1.00, Math.round(rawAmt * 100) / 100));
+    // Strictly enforce recharge bounds: Min ₹500, Max ₹10,000
+    const rawAmt = Number(customAmount || 0);
+    if (!Number.isFinite(rawAmt) || rawAmt < 500) {
+      return res.status(400).json({ ok: false, message: 'Minimum wallet recharge amount is ₹500.' });
+    }
+    amount = Math.min(10000.00, Math.round(rawAmt * 100) / 100);
     orderNote = `On-Farm Wallet Recharge: ₹${amount}`;
   }
 

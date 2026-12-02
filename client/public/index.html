@@ -1838,10 +1838,10 @@
                 <span class="promo-badge">30-DAY PASS</span>
                 <span id="planBadge" class="plan-badge badge-inactive">INACTIVE</span>
               </div>
-              <span class="promo-price">₹699</span>
+              <span class="promo-price">₹499</span>
             </div>
             <div class="promo-desc" id="promoDesc">Unlimited form applications with zero per-entry deductions.</div>
-            <button data-i18n="btnBuyPass" class="btn-upgrade" id="btnBuyPass" onclick="buySubscription()">Monthly Pass (₹699)</button>
+            <button data-i18n="btnBuyPass" class="btn-upgrade" id="btnBuyPass" onclick="buySubscription()">Monthly Pass (₹499)</button>
           </div>
         </div>
       </div>
@@ -2212,14 +2212,14 @@
   <div id="rechargeModal" class="modal-overlay">
     <div class="modal-card">
       <div class="modal-title" data-i18n="rechargeTitle">Add Balance</div>
-      <div class="modal-desc" data-i18n="rechargeDesc">Select or enter top-up amount:</div>
+      <div class="modal-desc" data-i18n="rechargeDesc">Select or enter top-up amount (Min ₹500):</div>
       <div class="modal-amounts">
-        <button class="btn btn-light" onclick="selectAmount(1)">₹1</button>
-        <button class="btn btn-light" onclick="selectAmount(100)">₹100</button>
-        <button class="btn btn-light" onclick="selectAmount(200)">₹200</button>
         <button class="btn btn-light" onclick="selectAmount(500)">₹500</button>
+        <button class="btn btn-light" onclick="selectAmount(1000)">₹1,000</button>
+        <button class="btn btn-light" onclick="selectAmount(2000)">₹2,000</button>
+        <button class="btn btn-light" onclick="selectAmount(5000)">₹5,000</button>
       </div>
-      <input type="number" id="customAmount" class="form-control" placeholder="Custom Amount (₹)" value="1"
+      <input type="number" id="customAmount" class="form-control" placeholder="Minimum Amount ₹500" value="500" min="500"
         style="margin-bottom: 12px;">
       <div class="form-group" style="text-align: left; margin-bottom: 16px;">
         <label style="font-size: 11.5px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; display: block;">Operator Mobile Number (for receipt & checkout)</label>
@@ -2444,9 +2444,9 @@
         planHeading: 'Current Plan',
         walletHeading: 'Available Balance',
         btnRecharge: '+ Add Balance',
-        btnBuyPass: 'Monthly Pass (₹699)',
+        btnBuyPass: 'Monthly Pass (₹499)',
         planWallet: 'Pay As You Go',
-        planSub: 'Monthly Pass (₹699 Unlimited)',
+        planSub: 'Monthly Pass (₹499 Unlimited)',
         planBadgePayAsYouGo: 'ACTIVE',
         planBadgeActive: 'ACTIVE',
         tabRunner: 'Application Processing',
@@ -2520,9 +2520,9 @@
         planHeading: 'वर्तमान प्लान',
         walletHeading: 'उपलब्ध बैलेंस',
         btnRecharge: '+ बैलेंस जोड़ें',
-        btnBuyPass: 'मासिक पास (₹699)',
+        btnBuyPass: 'मासिक पास (₹499)',
         planWallet: 'Pay As You Go',
-        planSub: 'मासिक पास (₹699 असीमित)',
+        planSub: 'मासिक पास (₹499 असीमित)',
         planBadgePayAsYouGo: 'सक्रिय',
         planBadgeActive: 'सक्रिय',
         tabRunner: 'आवेदन प्रक्रिया',
@@ -2904,7 +2904,7 @@
         updateTextIfDiff('sidebarReferralCode', isLinked ? savedPhone : 'Link Phone');
 
         const isSub = Boolean(s.subscription && s.subscription.is_active);
-        updateTextIfDiff('planName', isSub ? 'Monthly Pass (₹699 Unlimited)' : 'Pay As You Go');
+        updateTextIfDiff('planName', isSub ? 'Monthly Pass (₹499 Unlimited)' : 'Pay As You Go');
         updateTextIfDiff('planBadge', isSub ? 'ACTIVE' : 'INACTIVE');
         updateClassIfDiff('planBadge', 'plan-badge ' + (isSub ? 'badge-active' : 'badge-inactive'));
 
@@ -2919,7 +2919,7 @@
               btnPass.style.border = '1px solid #86efac';
               btnPass.style.cursor = 'default';
             } else {
-              btnPass.textContent = 'Monthly Pass (₹699)';
+              btnPass.textContent = 'Monthly Pass (₹499)';
               btnPass.style.background = '#00ff99';
               btnPass.style.color = '#052e16';
               btnPass.style.border = 'none';
@@ -2974,7 +2974,7 @@
       return { main: parseInt(p[0], 10) || 0, sub: p.length > 1 ? (parseInt(p[1], 10) || 0) : 0 };
     }
     function makeKhasraJS(mM, mS, kM, kS = 0) {
-      return '0'.repeat(11 - String(mM).length) + mM + '0' + String(mS || 0).padStart(2, '0') + String(kM || 0).padStart(2, '0') + String(kS || 0).padStart(2, '0');
+      return '0'.repeat(Math.max(0, 11 - String(mM).length)) + mM + '0' + String(mS || 0).padStart(2, '0') + String(kM || 0).padStart(2, '0') + String(kS || 0).padStart(2, '0');
     }
     function parseKilaStr(s) {
       const m = String(s).trim().match(/^(\d+)(?:[\/\.](\d+))?$/);
@@ -3001,8 +3001,8 @@
       const kInputVal = kilasInput.value.trim();
       const subKInputVal = subKilasInput.value.trim();
 
-      if (!name || !khata || !muraMain || !kInputVal) {
-        appAlert('Please enter Farmer Name, Khata Number, Murabba and Kila numbers.', 'Missing Details', 'warning');
+      if (!name || !khata) {
+        appAlert('Please enter Farmer Name and Khata Number.', 'Missing Details', 'warning');
         return;
       }
 
@@ -3018,8 +3018,8 @@
         return;
       }
 
-      if (muraMain <= 0) {
-        appAlert('Please enter a valid Murabba number (e.g. 67 or 67/58).', 'Invalid Murabba', 'warning');
+      if (murabbaVal && muraMain <= 0) {
+        appAlert('Please enter a valid Murabba / Khasra number (e.g. 67/58 or 145).', 'Invalid Input', 'warning');
         muraInput.focus();
         return;
       }
@@ -3040,65 +3040,90 @@
       const inputSeenKilas = new Set();
       const inputDuplicateKilas = new Set();
 
-      const existingKhasras = new Set(stagedRows.map(r => r.khasraNo));
+      const existingKeys = new Set(stagedRows.map(r => `${r.khataNo}::${r.khasraNo}`));
       const alreadyInListKilas = [];
+      const useCanalCode = Boolean(murabbaVal && kInputVal);
 
-      kInputVal.split(/[,\n]/).map(s => s.trim()).filter(Boolean).forEach(item => {
-        const rm = item.match(/^(\d+)\s*(?:-|to)\s*(\d+)$/i);
-        if (rm) {
-          const start = parseInt(rm[1], 10);
-          const end = parseInt(rm[2], 10);
-          const min = Math.min(start, end);
-          const max = Math.max(start, end);
-          for (let k = min; k <= max; k++) {
-            if (inputSeenKilas.has(k)) {
-              inputDuplicateKilas.add(k);
-              continue;
-            }
-            inputSeenKilas.add(k);
+      function tryPushRow(kStr, khasraNo, mMain, mSub) {
+        const dupKey = `${khata}::${khasraNo}`;
+        if (existingKeys.has(dupKey)) {
+          alreadyInListKilas.push(kStr);
+          return;
+        }
+        existingKeys.add(dupKey);
+        newRows.push({
+          kilaStr: kStr,
+          muraMain: mMain,
+          muraSub: mSub,
+          khasraNo,
+          name,
+          khataNo: khata,
+          crop,
+          sowingDate,
+          ownership,
+          farmerName: name,
+          status: '',
+          error: ''
+        });
+      }
 
-            if (subMap.has(k)) {
-              subMap.get(k).forEach(si => {
-                const kh = makeKhasraJS(muraMain, muraSub, si.main, si.sub);
-                const kStr = si.sub ? `${si.main}/${si.sub}` : `${si.main}`;
-                if (existingKhasras.has(kh)) {
-                  alreadyInListKilas.push(kStr);
-                } else {
-                  existingKhasras.add(kh);
-                  newRows.push({ kilaStr: kStr, muraMain, muraSub, khasraNo: kh, name, khataNo: khata, crop, sowingDate, ownership, farmerName: name, status: '', error: '' });
-                }
-              });
-            } else {
-              const kh = makeKhasraJS(muraMain, muraSub, k, 0);
-              const kStr = String(k);
-              if (existingKhasras.has(kh)) {
-                alreadyInListKilas.push(kStr);
+      if (!kInputVal && !murabbaVal) {
+        tryPushRow('-', '', 0, 0);
+      } else if (!kInputVal && murabbaVal) {
+        // Non-canal: Khasra entered directly without Kila numbers
+        murabbaVal.split(/[,\n]/).map(s => s.trim()).filter(Boolean).forEach(item => {
+          if (inputSeenKilas.has(item)) {
+            inputDuplicateKilas.add(item);
+            return;
+          }
+          inputSeenKilas.add(item);
+          tryPushRow(item, item, 0, 0);
+        });
+      } else {
+        const formatKhasra = (kM, kS) => useCanalCode
+          ? makeKhasraJS(muraMain, muraSub, kM, kS)
+          : (kS ? `${kM}/${kS}` : `${kM}`);
+
+        kInputVal.split(/[,\n]/).map(s => s.trim()).filter(Boolean).forEach(item => {
+          const rm = item.match(/^(\d+)\s*(?:-|to)\s*(\d+)$/i);
+          if (rm) {
+            const start = parseInt(rm[1], 10);
+            const end = parseInt(rm[2], 10);
+            const min = Math.min(start, end);
+            const max = Math.max(start, end);
+            for (let k = min; k <= max; k++) {
+              if (inputSeenKilas.has(k)) {
+                inputDuplicateKilas.add(k);
+                continue;
+              }
+              inputSeenKilas.add(k);
+
+              if (subMap.has(k)) {
+                subMap.get(k).forEach(si => {
+                  const kh = formatKhasra(si.main, si.sub);
+                  const kStr = si.sub ? `${si.main}/${si.sub}` : `${si.main}`;
+                  tryPushRow(kStr, kh, useCanalCode ? muraMain : 0, useCanalCode ? muraSub : 0);
+                });
               } else {
-                existingKhasras.add(kh);
-                newRows.push({ kilaStr: kStr, muraMain, muraSub, khasraNo: kh, name, khataNo: khata, crop, sowingDate, ownership, farmerName: name, status: '', error: '' });
+                const kh = formatKhasra(k, 0);
+                tryPushRow(String(k), kh, useCanalCode ? muraMain : 0, useCanalCode ? muraSub : 0);
               }
             }
-          }
-        } else {
-          const p = parseKilaStr(item);
-          if (p.main > 0) {
-            const kKey = p.sub ? `${p.main}/${p.sub}` : `${p.main}`;
-            if (inputSeenKilas.has(kKey)) {
-              inputDuplicateKilas.add(kKey);
-              return;
-            }
-            inputSeenKilas.add(kKey);
-
-            const kh = makeKhasraJS(muraMain, muraSub, p.main, p.sub);
-            if (existingKhasras.has(kh)) {
-              alreadyInListKilas.push(kKey);
-            } else {
-              existingKhasras.add(kh);
-              newRows.push({ kilaStr: kKey, muraMain, muraSub, khasraNo: kh, name, khataNo: khata, crop, sowingDate, ownership, farmerName: name, status: '', error: '' });
+          } else {
+            const p = parseKilaStr(item);
+            const kKey = p.main > 0 ? (p.sub ? `${p.main}/${p.sub}` : `${p.main}`) : (!useCanalCode ? item : '');
+            if (kKey) {
+              if (inputSeenKilas.has(kKey)) {
+                inputDuplicateKilas.add(kKey);
+                return;
+              }
+              inputSeenKilas.add(kKey);
+              const kh = p.main > 0 ? formatKhasra(p.main, p.sub) : kKey;
+              tryPushRow(kKey, kh, useCanalCode ? muraMain : 0, useCanalCode ? muraSub : 0);
             }
           }
-        }
-      });
+        });
+      }
 
       if (newRows.length === 0) {
         if (alreadyInListKilas.length > 0) {
@@ -3144,7 +3169,7 @@
         <tr>
           <td style="font-weight:600; color:var(--text-muted); font-size:12px; text-align:center;">${i + 1}</td>
           <td><input type="text" class="table-input" style="font-weight:700; width:72px;" value="${r.kilaStr}" oninput="updateStagedKila(${i},this.value)"></td>
-          <td><span id="khasraSpan_${i}" class="khasra-chip">${r.khasraNo}</span></td>
+          <td><span id="khasraSpan_${i}" class="khasra-chip">${r.khasraNo || '—'}</span></td>
           <td><input type="text" class="table-input" style="width:100%;" value="${r.name}" oninput="stagedRows[${i}].name=this.value;stagedRows[${i}].farmerName=this.value;"></td>
           <td><input type="text" class="table-input" style="width:68px;" value="${r.khataNo}" oninput="stagedRows[${i}].khataNo=this.value"></td>
           <td style="text-align:center;"><button class="btn-ghost-danger" title="${t.thDelete}" onclick="deleteStagedRow(${i})">&times;</button></td>
@@ -3153,11 +3178,16 @@
     }
 
     function updateStagedKila(i, val) {
-      stagedRows[i].kilaStr = val.trim();
-      const p = parseKilaStr(val);
-      if (p.main > 0 && stagedRows[i].muraMain) stagedRows[i].khasraNo = makeKhasraJS(stagedRows[i].muraMain, stagedRows[i].muraSub, p.main, p.sub);
+      const cleaned = val.trim();
+      stagedRows[i].kilaStr = cleaned;
+      const p = parseKilaStr(cleaned);
+      if (stagedRows[i].muraMain) {
+        if (p.main > 0) stagedRows[i].khasraNo = makeKhasraJS(stagedRows[i].muraMain, stagedRows[i].muraSub, p.main, p.sub);
+      } else {
+        stagedRows[i].khasraNo = cleaned === '-' ? '' : cleaned;
+      }
       const sp = document.getElementById(`khasraSpan_${i}`);
-      if (sp) sp.textContent = stagedRows[i].khasraNo;
+      if (sp) sp.textContent = stagedRows[i].khasraNo || '—';
     }
     function deleteStagedRow(i) { stagedRows.splice(i, 1); renderStagedTable(); }
     async function clearStagedRows() {
@@ -3884,8 +3914,8 @@
       }
       localStorage.setItem('onfarm_operator_phone', phone);
 
-      if (!amt || isNaN(amt) || Number(amt) <= 0) {
-        appAlert('Please enter a valid recharge amount.', 'Invalid Amount', 'warning');
+      if (!amt || isNaN(amt) || Number(amt) < 500) {
+        appAlert('Minimum wallet recharge amount is ₹500.', 'Minimum ₹500 Required', 'warning');
         return;
       }
       const d = await (await fetch('/create-payment', {
@@ -3926,16 +3956,16 @@
       }
       const ok = await showAppDialog({
         title: 'Activate Monthly Pass',
-        message: `Purchase the 30-Day Unlimited Crop Insurance Pass for ₹699 for mobile number +91 ${savedPhone}?`,
+        message: `Purchase the 30-Day Unlimited Crop Insurance Pass for ₹499 for mobile number +91 ${savedPhone}?`,
         type: 'primary',
-        confirmText: 'Pay ₹699',
+        confirmText: 'Pay ₹499',
         cancelText: 'Cancel'
       });
       if (!ok) return;
       const d = await (await fetch('/create-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'SUBSCRIPTION_699', amount: 699, phone: savedPhone })
+        body: JSON.stringify({ type: 'SUBSCRIPTION_699', amount: 499, phone: savedPhone })
       })).json();
       if (d.ok && d.payment_session_id) {
         triggerCheckout(d);

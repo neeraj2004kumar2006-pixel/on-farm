@@ -141,13 +141,10 @@ async function processRow(sheet, row, page, isLastRow) {
     await formActions.clickPopupSubmit(page);
 
     checkStop();
+    await formActions.clickAddCrop(page);
     if (isLastRow) {
-      // Sabse aakhri row ke baad Submit karo
       await formActions.clickSubmit(page);
       await page.waitForTimeout(1500);
-    } else {
-      // Baaki rows ke baad ’+ Add Crop or Survey Number’ click karo
-      await formActions.clickAddCrop(page);
     }
 
     await sheet.markDone(row.rowNumber);

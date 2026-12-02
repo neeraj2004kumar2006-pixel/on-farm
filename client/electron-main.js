@@ -79,16 +79,20 @@ async function createWindow() {
     }
   );
 
-  // Start internal background runner (uses hardened/obfuscated runner in dist-protected if built)
+  // Start internal background runner (use live runner.js in dev, obfuscated dist-protected only when packaged)
   const fs = require('fs');
+  const rawRunner = path.join(__dirname, 'runner.js');
   const protectedRunner = path.join(__dirname, 'dist-protected', 'runner.js');
-  const runnerScript = fs.existsSync(protectedRunner) ? protectedRunner : path.join(__dirname, 'runner.js');
+  const runnerScript = (app.isPackaged || !fs.existsSync(rawRunner)) && fs.existsSync(protectedRunner)
+    ? protectedRunner
+    : rawRunner;
 
   runnerProcess = fork(runnerScript, [], {
     stdio: 'inherit',
     env: {
       ...process.env,
       ONFARM_PANEL_TOKEN: LOCAL_RUNNER_TOKEN,
+      ONFARM_USER_DATA: app.isPackaged ? app.getPath('userData') : '',
     },
   });
 

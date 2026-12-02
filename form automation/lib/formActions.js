@@ -285,16 +285,36 @@ async function clickPopupSubmit(page) {
 
 async function clickAddCrop(page) {
   // Popup band hone ke baad Add Crop button visible hoga
-  const btn = page.getByRole('button', { name: /Add Crop or Survey Number/i });
+  const btn = page.getByRole('button', { name: /Add Crop or Survey Number/i }).first();
   await btn.waitFor({ state: 'visible', timeout: 10000 });
+  for (let i = 0; i < 15; i++) {
+    if (!(await btn.isDisabled().catch(() => false))) break;
+    await page.waitForTimeout(300);
+  }
   await btn.click();
-  log('+ Add Crop or Survey Number clicked — next row ready');
-  await page.waitForTimeout(800);
+  log('+ Add Crop or Survey Number clicked — row added to summary table');
+  await page.waitForTimeout(1000);
 }
 
 async function clickSubmit(page) {
-  await page.getByRole('button', { name: 'Submit' }).click();
-  log('Submit clicked — sab rows submit ho gayi');
+  const candidates = [
+    page.getByRole('button', { name: /^Preview$/i }).last(),
+    page.locator('button:has-text("Preview")').last(),
+    page.getByRole('button', { name: /^Submit$/i }).last(),
+    page.locator('button:has-text("Submit")').last(),
+    page.locator('input[type="submit"]').last(),
+    page.getByRole('button', { name: /Save|Proceed|Final/i }).last(),
+  ];
+  for (const btn of candidates) {
+    if (await btn.count()) {
+      const isVis = await btn.isVisible().catch(() => false);
+      if (!isVis) continue;
+      await btn.click();
+      log('Preview / Submit clicked — sab rows ready');
+      return;
+    }
+  }
+  throw new Error('Final Submit / Preview button portal par nahi mila.');
 }
 
 module.exports = {

@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS public.wallets (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 4. Subscriptions Table (For Model B: ₹699/month unlimited pass)
+-- 4. Subscriptions Table (For Model B: ₹499/month unlimited pass)
 CREATE TABLE IF NOT EXISTS public.subscriptions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS public.remote_scripts (
 INSERT INTO public.app_config (key, value)
 VALUES 
     ('version_gate', '{"latest_version": "1.0.0", "min_supported_version": "1.0.0", "force_update": true, "update_url": "https://onfarm-tech.vercel.app"}'::jsonb),
-    ('pricing_plans', '{"kila_rate": 1.00, "monthly_subscription": 699.00, "min_wallet_recharge": 100.00}'::jsonb),
+    ('pricing_plans', '{"kila_rate": 1.00, "monthly_subscription": 499.00, "min_wallet_recharge": 500.00}'::jsonb),
     ('announcements', '{"active": false, "message": "Welcome to On-Farm Official Automation!"}'::jsonb)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 
