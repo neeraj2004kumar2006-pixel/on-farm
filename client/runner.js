@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const { getHardwareId } = require('./hwid');
 const { decryptInMemory } = require('./security');
 const { parseJamabandiPdfBuffer } = require('./jamabandi');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 const CLIENT_VERSION = '1.0.0';
 const PANEL_PORT = 3789;
@@ -174,12 +174,29 @@ async function isValidCdpPort(port) {
 }
 
 function readDevToolsActivePort(profileDir) {
+  for (const fname of ['.onfarm-cdp-port', 'DevToolsActivePort']) {
+    try {
+      const p = path.join(profileDir, fname);
+      if (!fs.existsSync(p)) continue;
+      const firstLine = fs.readFileSync(p, 'utf8').split(/\r?\n/)[0].trim();
+      const port = parseInt(firstLine, 10);
+      if (Number.isFinite(port) && port > 0) return port;
+    } catch {}
+  }
+  return null;
+}
+
+function discoverRunningProfilePort(profileDir) {
+  if (process.platform !== 'win32') return null;
   try {
-    const p = path.join(profileDir, 'DevToolsActivePort');
-    if (!fs.existsSync(p)) return null;
-    const firstLine = fs.readFileSync(p, 'utf8').split(/\r?\n/)[0].trim();
-    const port = parseInt(firstLine, 10);
-    return Number.isFinite(port) && port > 0 ? port : null;
+    const safeDir = profileDir.replace(/'/g, "''");
+    const out = execFileSync('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      `Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe' OR Name = 'msedge.exe'" | Where-Object { $_.CommandLine -like '*${safeDir}*' -and $_.CommandLine -match '--remote-debugging-port=(\\d+)' } | Select-Object -First 1 -ExpandProperty CommandLine`
+    ], { encoding: 'utf8', timeout: 3000, windowsHide: true });
+    const m = String(out || '').match(/--remote-debugging-port=(\d+)/);
+    return m ? parseInt(m[1], 10) : null;
   } catch {
     return null;
   }
@@ -244,8 +261,7 @@ async function connectBrowser() {
   if (activeCdpPort && await isValidCdpPort(activeCdpPort)) {
     cdpPort = activeCdpPort;
   } else {
-    const lockExists = fs.existsSync(path.join(profileDir, 'lockfile')) || fs.existsSync(path.join(profileDir, 'SingletonLock'));
-    const profilePort = lockExists ? readDevToolsActivePort(profileDir) : null;
+    const profilePort = readDevToolsActivePort(profileDir) || discoverRunningProfilePort(profileDir);
     if (profilePort && await isValidCdpPort(profilePort)) {
       cdpPort = profilePort;
     }
@@ -312,6 +328,7 @@ async function connectBrowser() {
   }
 
   activeCdpPort = cdpPort;
+  try { fs.writeFileSync(path.join(profileDir, '.onfarm-cdp-port'), String(cdpPort)); } catch {}
   browserInstance = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
   browserInstance.on('disconnected', () => {
     browserInstance = null;
