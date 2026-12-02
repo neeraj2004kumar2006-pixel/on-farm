@@ -7,7 +7,7 @@ const JavaScriptObfuscator = require('javascript-obfuscator');
 
 console.log('🔒 Starting On-Farm Code Hardening & Obfuscation...');
 
-const filesToProtect = ['security.js', 'hwid.js', 'runner.js'];
+const filesToProtect = ['security.js', 'hwid.js', 'jamabandi.js', 'runner.js'];
 
 const obfuscatorOptions = {
   compact: true,

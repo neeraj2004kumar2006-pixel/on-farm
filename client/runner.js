@@ -5,11 +5,13 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
+const crypto = require('crypto');
 const express = require('express');
 const axios = require('axios');
 const { chromium } = require('playwright');
 const { getHardwareId } = require('./hwid');
 const { decryptInMemory } = require('./security');
+const { parseJamabandiPdfBuffer } = require('./jamabandi');
 const { spawn } = require('child_process');
 
 const CLIENT_VERSION = '1.0.0';
@@ -422,6 +424,11 @@ async function executeAutomation() {
           KhataNo: String(row.getCell(colIndex['KhataNo'] || 6).value || '').trim(),
           FarmerName: colIndex['FarmerName'] ? String(row.getCell(colIndex['FarmerName']).value || '').trim() : '',
           Status: status,
+          District: colIndex['District'] ? String(row.getCell(colIndex['District']).value || '').trim() : '',
+          Tehsil: colIndex['Tehsil'] ? String(row.getCell(colIndex['Tehsil']).value || '').trim() : '',
+          GirdawarCircle: colIndex['GirdawarCircle'] ? String(row.getCell(colIndex['GirdawarCircle']).value || '').trim() : '',
+          PatwarHalka: colIndex['PatwarHalka'] ? String(row.getCell(colIndex['PatwarHalka']).value || '').trim() : '',
+          Village: colIndex['Village'] ? String(row.getCell(colIndex['Village']).value || '').trim() : '',
         });
       }
     });
@@ -488,6 +495,9 @@ async function executeAutomation() {
           await formActions.processFarmerRow(page, r, isLastRow, log, deductRes.data.authNonce);
         } else {
           // Fallback default actions
+          if (formActions.ensureLocationSelected) {
+            await formActions.ensureLocationSelected(page, r, log);
+          }
           await formActions.selectCrop(page, r.Crop);
           await formActions.selectSowingDate(page, r.SowingDateRaw);
           await formActions.selectOwnership(page, r.Ownership);
@@ -606,9 +616,31 @@ function parseKilasInput(kilasStr, subKilasStr = '') {
   return result;
 }
 
+function ensureLocationHeaders(ws) {
+  const headerRow = ws.getRow(1);
+  const existing = {};
+  headerRow.eachCell((c, colNum) => {
+    existing[String(c.value || '').trim()] = colNum;
+  });
+  const locCols = ['District', 'Tehsil', 'GirdawarCircle', 'PatwarHalka', 'Village'];
+  let nextCol = Math.max(10, headerRow.cellCount + 1);
+  const colMap = {};
+  for (const name of locCols) {
+    if (existing[name]) {
+      colMap[name] = existing[name];
+    } else {
+      headerRow.getCell(nextCol).value = name;
+      ws.getColumn(nextCol).width = 16;
+      colMap[name] = nextCol;
+      nextCol++;
+    }
+  }
+  return colMap;
+}
+
 function startControlPanel() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '20mb' }));
 
   // Security: Bind to loopback and validate internal runner token if set
   const PANEL_TOKEN = process.env.ONFARM_PANEL_TOKEN;
@@ -617,7 +649,7 @@ function startControlPanel() {
     if (ALLOWED_HOSTS.size && req.headers.host && !ALLOWED_HOSTS.has(req.headers.host)) {
       return res.status(403).json({ ok: false, message: 'Invalid host header' });
     }
-    if (PANEL_TOKEN && (req.path.startsWith('/api') || req.path === '/start' || req.path === '/stop' || req.path.includes('excel') || req.path.includes('row'))) {
+    if (PANEL_TOKEN && (req.path.startsWith('/api') || req.path === '/start' || req.path === '/stop' || req.path === '/parse-jamabandi-pdf' || req.path.includes('excel') || req.path.includes('row'))) {
       const token = req.headers['x-onfarm-token'] || req.query.token;
       if (token !== PANEL_TOKEN) {
         return res.status(403).json({ ok: false, message: 'Unauthorized local runner request' });
@@ -646,7 +678,7 @@ function startControlPanel() {
         ws = wb.worksheets[0];
       } else {
         ws = wb.addWorksheet('Farmers');
-        ws.addRow(['Name', 'Crop', 'SowingDate', 'Ownership', 'KhasraNo', 'KhataNo', 'FarmerName', 'Status', 'Error']);
+        ws.addRow(['Name', 'Crop', 'SowingDate', 'Ownership', 'KhasraNo', 'KhataNo', 'FarmerName', 'Status', 'Error', 'District', 'Tehsil', 'GirdawarCircle', 'PatwarHalka', 'Village']);
         ws.getColumn(1).width = 18;
         ws.getColumn(2).width = 24;
         ws.getColumn(3).width = 14;
@@ -659,6 +691,7 @@ function startControlPanel() {
         ws.getColumn(5).numFmt = '@';
         ws.getColumn(6).numFmt = '@';
       }
+      const locCols = ensureLocationHeaders(ws);
 
       for (const r of rows) {
         const addedRow = ws.addRow([
@@ -676,6 +709,11 @@ function startControlPanel() {
         addedRow.getCell(5).numFmt = '@';
         addedRow.getCell(6).value = String(r.khataNo || '').trim();
         addedRow.getCell(6).numFmt = '@';
+        addedRow.getCell(locCols.District).value = String(r.district || '').trim();
+        addedRow.getCell(locCols.Tehsil).value = String(r.tehsil || '').trim();
+        addedRow.getCell(locCols.GirdawarCircle).value = String(r.girdawar || '').trim();
+        addedRow.getCell(locCols.PatwarHalka).value = String(r.patwar || '').trim();
+        addedRow.getCell(locCols.Village).value = String(r.village || '').trim();
       }
 
       await wb.xlsx.writeFile(excelPath);
@@ -792,6 +830,9 @@ function startControlPanel() {
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.readFile(excelPath);
       const ws = wb.worksheets[0];
+      const headerRow = ws.getRow(1);
+      const colIdx = {};
+      headerRow.eachCell((c, colNum) => { colIdx[String(c.value || '').trim()] = colNum; });
       const rows = [];
       let doneCount = 0;
       ws.eachRow((r, i) => {
@@ -808,6 +849,11 @@ function startControlPanel() {
           khata: String(r.getCell(6).value || '').trim(),
           status: st,
           error: String(r.getCell(9).value || '').trim(),
+          district: colIdx['District'] ? String(r.getCell(colIdx['District']).value || '').trim() : '',
+          tehsil: colIdx['Tehsil'] ? String(r.getCell(colIdx['Tehsil']).value || '').trim() : '',
+          girdawar: colIdx['GirdawarCircle'] ? String(r.getCell(colIdx['GirdawarCircle']).value || '').trim() : '',
+          patwar: colIdx['PatwarHalka'] ? String(r.getCell(colIdx['PatwarHalka']).value || '').trim() : '',
+          village: colIdx['Village'] ? String(r.getCell(colIdx['Village']).value || '').trim() : '',
         });
       });
       state.totalRows = rows.length;
@@ -860,6 +906,113 @@ function startControlPanel() {
     } catch (err) {
       state.lastError = err.message;
       log(`Browser launch failed: ${err.message}`);
+      res.status(500).json({ ok: false, message: err.message });
+    }
+  });
+
+  // Parse original Apna Khata digital Jamabandi PDF locally, verify text & charge ₹5 via cloud
+  app.post('/parse-jamabandi-pdf', async (req, res) => {
+    try {
+      const online = await checkCloudConnectivity();
+      if (!online) {
+        return res.status(503).json({ ok: false, message: 'Active internet connection required for PDF Auto-Fill.' });
+      }
+
+      if (!state.user || !state.user.id) {
+        await syncUserBalance();
+      }
+      if (!state.user || !state.user.id) {
+        return res.status(401).json({ ok: false, message: 'Please link your 10-digit mobile number first before using Jamabandi PDF Auto-Fill.' });
+      }
+
+      const { pdfBase64, fileName } = req.body || {};
+      if (!pdfBase64 || typeof pdfBase64 !== 'string') {
+        return res.status(400).json({ ok: false, message: 'Please select a valid PDF file.' });
+      }
+
+      const cleanB64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '');
+      const pdfBuffer = Buffer.from(cleanB64, 'base64');
+      if (!pdfBuffer.length || pdfBuffer.length > 15 * 1024 * 1024) {
+        return res.status(400).json({ ok: false, message: 'PDF size must be under 15 MB.' });
+      }
+
+      // 1. Parse locally BEFORE billing so scanned/invalid PDFs never cost ₹5
+      let parsed;
+      try {
+        parsed = await parseJamabandiPdfBuffer(pdfBuffer);
+      } catch (parseErr) {
+        return res.status(400).json({ ok: false, code: parseErr.code || 'PDF_PARSE_ERROR', message: parseErr.message });
+      }
+
+      // 2. Authorize & deduct ₹5 (or ₹0 for Monthly Pass) on Cloud Server
+      const fileHash = crypto.createHash('sha256').update(pdfBuffer).digest('hex').slice(0, 12);
+      const authRes = await callCloudWithRetry(() => axios.post(`${CLOUD_URL}/api/jamabandi/authorize`, {
+        userId: state.user.id,
+        hwid: state.hwid,
+        fileHash,
+      }, { timeout: 9000 }), 'Jamabandi PDF Auto-Fill');
+
+      if (!authRes.data || !authRes.data.ok) {
+        return res.status(402).json({
+          ok: false,
+          message: (authRes.data && authRes.data.message) || 'Insufficient wallet balance (₹5 required).',
+        });
+      }
+
+      state.walletBalance = authRes.data.remaining_balance !== undefined ? authRes.data.remaining_balance : state.walletBalance;
+      const charged = authRes.data.deducted !== undefined ? Number(authRes.data.deducted) : 0;
+
+      appendLocalTransaction({
+        type: 'KILA_DEBIT',
+        amount: charged,
+        status: 'SUCCESS',
+        balance: state.walletBalance,
+        details: {
+          feature: 'JAMABANDI_AUTOFILL',
+          fileName: fileName || 'Jamabandi.pdf',
+          farmer: parsed.farmerName || 'Farmer',
+          khata: parsed.khataNo || '',
+          khasra: parsed.murabba ? `Murabba ${parsed.murabba}` : (parsed.kilas || '—'),
+          plan: authRes.data.plan,
+        },
+      });
+
+      log(`Jamabandi PDF parsed (${fileName || 'PDF'}): Farmer=${parsed.farmerName || '—'}, Khata=${parsed.khataNo || '—'}, Charge=₹${charged}`);
+      res.json({
+        ok: true,
+        parsed,
+        charged,
+        plan: authRes.data.plan,
+        remainingBalance: state.walletBalance,
+      });
+    } catch (err) {
+      const status = err.response && err.response.status ? err.response.status : 500;
+      const msg = (err.response && err.response.data && err.response.data.message) || err.message;
+      res.status(status).json({ ok: false, message: msg });
+    }
+  });
+
+  // Read currently selected District/Tehsil/Girdawar/Patwar/Village from open PMFBY Chrome tab
+  app.get('/read-portal-location', async (req, res) => {
+    try {
+      const page = await getActivePage();
+      const loc = await page.evaluate(() => {
+        const readSel = (name) => {
+          const el = document.querySelector(`select[name="${name}"]`);
+          if (!el || el.selectedIndex < 0) return '';
+          const txt = el.options[el.selectedIndex] ? el.options[el.selectedIndex].text.trim() : '';
+          return /^select$/i.test(txt) ? '' : txt;
+        };
+        return {
+          district: readSel('INSURANCE District'),
+          tehsil: readSel('INSURANCE Tehsil'),
+          girdawar: readSel('INSURANCE GirdawarCircle'),
+          patwar: readSel('INSURANCE PatwarHalka'),
+          village: readSel('INSURANCE Village'),
+        };
+      });
+      res.json({ ok: true, location: loc });
+    } catch (err) {
       res.status(500).json({ ok: false, message: err.message });
     }
   });

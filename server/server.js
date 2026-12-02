@@ -320,12 +320,12 @@ app.post('/api/pay/create-order', async (req, res) => {
   let orderNote = 'On-Farm 30-Day Unlimited Subscription Pass';
 
   if (type === 'WALLET_RECHARGE') {
-    // Strictly enforce recharge bounds: Min ₹500, Max ₹10,000
+    // Strictly enforce recharge bounds: Min ₹100, Max ₹2,000
     const rawAmt = Number(customAmount || 0);
-    if (!Number.isFinite(rawAmt) || rawAmt < 500) {
-      return res.status(400).json({ ok: false, message: 'Minimum wallet recharge amount is ₹500.' });
+    if (!Number.isFinite(rawAmt) || rawAmt < 100 || rawAmt > 2000) {
+      return res.status(400).json({ ok: false, message: 'Wallet recharge amount must be between ₹100 and ₹2,000.' });
     }
-    amount = Math.min(10000.00, Math.round(rawAmt * 100) / 100);
+    amount = Math.round(rawAmt * 100) / 100;
     orderNote = `On-Farm Wallet Recharge: ₹${amount}`;
   }
 
@@ -683,6 +683,82 @@ app.post('/api/kila/refund', async (req, res) => {
     }
 
     return res.status(400).json({ ok: false, code: 'NOT_REFUNDABLE', message: 'Kila charge is not eligible for refund.' });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
+/**
+ * Authorize & Commit ₹5 fee for Jamabandi Digital PDF Auto-Fill (Free for active Monthly Pass holders)
+ */
+app.post('/api/jamabandi/authorize', async (req, res) => {
+  const { userId, hwid, fileHash } = req.body;
+  if (!userId || !hwid) {
+    return res.status(400).json({ ok: false, message: 'userId and hwid are required' });
+  }
+
+  const effectiveKey = `PDF_${userId}_${String(fileHash || 'doc').slice(0, 12)}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const PDF_FEE = 5.00;
+
+  try {
+    const supabase = getSupabase();
+    const { data: user } = await supabase.from('users').select('*').eq('id', userId).single();
+    if (!user || user.hwid !== hwid || user.is_blocked) {
+      return res.status(403).json({ ok: false, message: 'Unauthorized device or blocked account.' });
+    }
+
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc('authorize_kila', {
+      p_user: user.id,
+      p_key: effectiveKey,
+      p_amount: PDF_FEE,
+    });
+
+    if (!rpcErr && rpcRes) {
+      if (!rpcRes.ok) {
+        return res.status(rpcRes.code === 'INSUFFICIENT_FUNDS' ? 402 : 400).json({
+          ...rpcRes,
+          message: 'Minimum ₹5 wallet balance required for Jamabandi PDF Auto-Fill.',
+        });
+      }
+      await supabase.rpc('commit_kila', { p_user: user.id, p_key: effectiveKey }).catch(() => {});
+      return res.json({
+        ok: true,
+        plan: rpcRes.plan || 'WALLET_PAY_PER_KILA',
+        deducted: rpcRes.deducted !== undefined ? rpcRes.deducted : PDF_FEE,
+        remaining_balance: rpcRes.remaining_balance,
+        chargeKey: effectiveKey,
+      });
+    }
+
+    // Fallback if RPC unavailable
+    const { data: subs } = await supabase
+      .from('subscriptions')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('is_active', true)
+      .gt('expires_at', new Date().toISOString())
+      .limit(1)
+      .maybeSingle();
+
+    const { data: wallet } = await supabase.from('wallets').select('*').eq('user_id', user.id).single();
+    if (subs) {
+      return res.json({ ok: true, plan: 'SUBSCRIPTION_UNLIMITED', deducted: 0, remaining_balance: wallet ? wallet.balance : 0, chargeKey: effectiveKey });
+    }
+
+    const curBal = Number(wallet ? wallet.balance : 0);
+    if (curBal < PDF_FEE) {
+      return res.status(402).json({ ok: false, code: 'INSUFFICIENT_FUNDS', message: 'Minimum ₹5 wallet balance required for Jamabandi PDF Auto-Fill.' });
+    }
+    const newBal = curBal - PDF_FEE;
+    await supabase.from('wallets').update({ balance: newBal, updated_at: new Date().toISOString() }).eq('user_id', user.id);
+    await supabase.from('transactions').insert([{
+      user_id: user.id,
+      amount: PDF_FEE,
+      type: 'KILA_DEBIT',
+      status: 'SUCCESS',
+      details: { feature: 'JAMABANDI_AUTOFILL', charge_key: effectiveKey },
+    }]);
+    return res.json({ ok: true, plan: 'WALLET_PAY_PER_KILA', deducted: PDF_FEE, remaining_balance: newBal, chargeKey: effectiveKey });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
   }

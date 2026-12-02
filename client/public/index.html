@@ -1910,11 +1910,32 @@
           <div class="form-section-desc" data-i18n="genSubtitle">Enter farmer and land details to prepare application
             records.</div>
 
+          <!-- 📄 Jamabandi Digital PDF Auto-Fill Box -->
+          <div style="background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%); border: 1px solid #bae6fd; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <div style="font-size: 13px; font-weight: 800; color: #0f172a; display:flex; align-items:center; gap:6px;">
+                  <span>📄 Auto-Fill from Apna Khata Jamabandi PDF</span>
+                  <span style="background:#dcfce7; color:#15803d; border:1px solid #86efac; font-size:10px; font-weight:800; padding:2px 7px; border-radius:20px;">₹5 / Auto-Fill • Free with Pass</span>
+                </div>
+                <div style="font-size: 11.5px; color: #475569; margin-top: 2px;">Upload original downloaded Apna Khata PDF to auto-fill Name, Khata, Murabba & Kilas/Khasras. Review & check before clicking "Add to List".</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="file" id="jamabandiPdfInput" accept="application/pdf,.pdf" style="display:none;" onchange="handleJamabandiPdfUpload(this)">
+                <button type="button" id="btnUploadJamabandiPdf" class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="document.getElementById('jamabandiPdfInput').click()">
+                  Upload Jamabandi PDF
+                </button>
+              </div>
+            </div>
+            <div id="pdfAutoFillStatus" style="display:none; margin-top:10px; padding-top:8px; border-top:1px dashed #cbd5e1; font-size:11.5px; color:#1e293b;"></div>
+          </div>
+
           <div class="form-grid">
             <div class="form-group">
               <label data-i18n="lblFarmerName">Farmer Name</label>
               <input type="text" id="genName" class="form-control" data-i18n-ph="phFarmerName"
                 placeholder="Enter farmer name" value="" oninput="validateFarmerName(this)">
+              <div id="farmerCandidateChips" style="display:none; margin-top:6px; flex-wrap:wrap; gap:6px;"></div>
               <div id="warnName" class="field-warning"></div>
             </div>
             <div class="form-group">
@@ -1980,6 +2001,42 @@
               <div class="help-hint" data-i18n="hintSubKilas">Enter kilas having /1 or /2 to partition them
                 automatically</div>
               <div id="warnSubKilas" class="field-warning"></div>
+            </div>
+          </div>
+
+          <!-- 📍 Portal Location (Optional: Smart Auto-Change only when location changes) -->
+          <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <div>
+                <div style="font-size: 12.5px; font-weight: 800; color: var(--text);">📍 Portal Location <span style="font-weight:500; color:var(--text-muted); font-size:11px;">(Optional — Leave blank for manual selection, or fill for multi-village forms)</span></div>
+                <div style="font-size: 11px; color: var(--text-muted);">Bot only changes portal dropdowns when a row's village/location actually changes.</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button type="button" id="btnSyncBrowserLoc" class="btn btn-light btn-sm" style="font-size:11px; padding:4px 9px;" onclick="readPortalLocation()">📍 Read From Browser</button>
+                <button type="button" class="btn btn-light btn-sm" style="font-size:11px; padding:4px 9px;" onclick="clearLocationInputs()">Clear</button>
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px;">
+              <div>
+                <label style="font-size:11px; margin-bottom:3px; display:block;">District</label>
+                <input type="text" id="genDistrict" class="form-control" placeholder="e.g. Churu" style="padding:7px 9px; font-size:12px;">
+              </div>
+              <div>
+                <label style="font-size:11px; margin-bottom:3px; display:block;">Tehsil</label>
+                <input type="text" id="genTehsil" class="form-control" placeholder="e.g. Churu" style="padding:7px 9px; font-size:12px;">
+              </div>
+              <div>
+                <label style="font-size:11px; margin-bottom:3px; display:block;">Girdawar Circle</label>
+                <input type="text" id="genGirdawar" class="form-control" placeholder="e.g. Sirsala" style="padding:7px 9px; font-size:12px;">
+              </div>
+              <div>
+                <label style="font-size:11px; margin-bottom:3px; display:block;">Patwar Halka</label>
+                <input type="text" id="genPatwar" class="form-control" placeholder="e.g. Lakhau" style="padding:7px 9px; font-size:12px;">
+              </div>
+              <div>
+                <label style="font-size:11px; margin-bottom:3px; display:block;">Village</label>
+                <input type="text" id="genVillage" class="form-control" placeholder="e.g. Asloo" style="padding:7px 9px; font-size:12px;">
+              </div>
             </div>
           </div>
 
@@ -2212,14 +2269,14 @@
   <div id="rechargeModal" class="modal-overlay">
     <div class="modal-card">
       <div class="modal-title" data-i18n="rechargeTitle">Add Balance</div>
-      <div class="modal-desc" data-i18n="rechargeDesc">Select or enter top-up amount (Min ₹500):</div>
+      <div class="modal-desc" data-i18n="rechargeDesc">Select or enter top-up amount (Min ₹100 – Max ₹2,000):</div>
       <div class="modal-amounts">
+        <button class="btn btn-light" onclick="selectAmount(100)">₹100</button>
         <button class="btn btn-light" onclick="selectAmount(500)">₹500</button>
         <button class="btn btn-light" onclick="selectAmount(1000)">₹1,000</button>
         <button class="btn btn-light" onclick="selectAmount(2000)">₹2,000</button>
-        <button class="btn btn-light" onclick="selectAmount(5000)">₹5,000</button>
       </div>
-      <input type="number" id="customAmount" class="form-control" placeholder="Minimum Amount ₹500" value="500" min="500"
+      <input type="number" id="customAmount" class="form-control" placeholder="Enter amount (₹100 - ₹2,000)" value="100" min="100" max="2000"
         style="margin-bottom: 12px;">
       <div class="form-group" style="text-align: left; margin-bottom: 16px;">
         <label style="font-size: 11.5px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; display: block;">Operator Mobile Number (for receipt & checkout)</label>
@@ -2835,7 +2892,7 @@
         const el = document.getElementById(id);
         if (el) { el.value = ''; el.classList.remove('input-invalid'); }
       });
-      ['warnName', 'warnKhata', 'warnMurabba', 'warnKilas', 'warnSubKilas', 'warnDate'].forEach(id => {
+      ['warnName', 'warnKhata', 'warnMurabba', 'warnKilas', 'warnSubKilas', 'warnDate', 'pdfAutoFillStatus', 'farmerCandidateChips'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
@@ -2991,6 +3048,12 @@
       const kilasInput = document.getElementById('genKilas');
       const subKilasInput = document.getElementById('genSubKilas');
 
+      const district = (document.getElementById('genDistrict')?.value || '').trim();
+      const tehsil = (document.getElementById('genTehsil')?.value || '').trim();
+      const girdawar = (document.getElementById('genGirdawar')?.value || '').trim();
+      const patwar = (document.getElementById('genPatwar')?.value || '').trim();
+      const village = (document.getElementById('genVillage')?.value || '').trim();
+
       const name = nameInput.value.trim();
       const khata = khataInput.value.trim();
       const crop = cropInput.value.trim();
@@ -3040,12 +3103,12 @@
       const inputSeenKilas = new Set();
       const inputDuplicateKilas = new Set();
 
-      const existingKeys = new Set(stagedRows.map(r => `${r.khataNo}::${r.khasraNo}`));
+      const existingKeys = new Set(stagedRows.map(r => `${r.khataNo}::${r.khasraNo}::${r.village || ''}`));
       const alreadyInListKilas = [];
       const useCanalCode = Boolean(murabbaVal && kInputVal);
 
       function tryPushRow(kStr, khasraNo, mMain, mSub) {
-        const dupKey = `${khata}::${khasraNo}`;
+        const dupKey = `${khata}::${khasraNo}::${village}`;
         if (existingKeys.has(dupKey)) {
           alreadyInListKilas.push(kStr);
           return;
@@ -3062,6 +3125,11 @@
           sowingDate,
           ownership,
           farmerName: name,
+          district,
+          tehsil,
+          girdawar,
+          patwar,
+          village,
           status: '',
           error: ''
         });
@@ -3156,6 +3224,122 @@
       }
     }
 
+    function escHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function clearLocationInputs() {
+      ['genDistrict', 'genTehsil', 'genGirdawar', 'genPatwar', 'genVillage'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+    }
+
+    async function readPortalLocation() {
+      const btn = document.getElementById('btnSyncBrowserLoc');
+      if (btn) { btn.disabled = true; btn.textContent = 'Reading...'; }
+      try {
+        const res = await fetch('/read-portal-location');
+        const data = await res.json();
+        if (!data.ok || !data.location) {
+          appAlert(data.message || 'Could not read location from PMFBY browser.', 'Browser Location', 'warning');
+          return;
+        }
+        const loc = data.location;
+        document.getElementById('genDistrict').value = loc.district || '';
+        document.getElementById('genTehsil').value = loc.tehsil || '';
+        document.getElementById('genGirdawar').value = loc.girdawar || '';
+        document.getElementById('genPatwar').value = loc.patwar || '';
+        document.getElementById('genVillage').value = loc.village || '';
+        appAlert(`Synced location from PMFBY tab:\n${[loc.district, loc.tehsil, loc.girdawar, loc.patwar, loc.village].filter(Boolean).join(' > ') || 'None selected yet'}`, 'Location Synced', 'success');
+      } catch (err) {
+        appAlert('Open PMFBY browser and log in to the crop form first: ' + err.message, 'Browser Error', 'warning');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📍 Read From Browser'; }
+      }
+    }
+
+    let lastPdfMurabbaGroups = [];
+    function applyPdfMurabbaGroup(idx) {
+      const g = lastPdfMurabbaGroups[idx];
+      if (!g) return;
+      document.getElementById('genMurabba').value = g.murabba || '';
+      document.getElementById('genKilas').value = g.kilas || '';
+      document.getElementById('genSubKilas').value = g.subKilas || '';
+    }
+
+    async function handleJamabandiPdfUpload(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      const btn = document.getElementById('btnUploadJamabandiPdf');
+      const statusEl = document.getElementById('pdfAutoFillStatus');
+      if (btn) { btn.disabled = true; btn.textContent = 'Reading PDF...'; }
+      if (statusEl) { statusEl.style.display = 'block'; statusEl.textContent = 'Extracting Jamabandi details from PDF...'; }
+
+      try {
+        const pdfBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read file'));
+          reader.readAsDataURL(file);
+        });
+
+        const res = await fetch('/parse-jamabandi-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileName: file.name, pdfBase64 })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok || !data.parsed) {
+          if (statusEl) statusEl.style.display = 'none';
+          appAlert(data.message || 'Could not extract Jamabandi PDF.', 'Jamabandi PDF', res.status === 402 ? 'warning' : 'danger');
+          return;
+        }
+
+        const p = data.parsed;
+        document.getElementById('genName').value = p.farmerName || '';
+        document.getElementById('genKhata').value = p.khataNo || '';
+        document.getElementById('genMurabba').value = p.murabba || '';
+        document.getElementById('genKilas').value = p.kilas || '';
+        document.getElementById('genSubKilas').value = p.subKilas || '';
+
+        // Joint-owner clickable chips if multiple owners detected
+        const chipsBox = document.getElementById('farmerCandidateChips');
+        if (chipsBox) {
+          const cands = p.farmerCandidates || [];
+          if (cands.length > 1) {
+            chipsBox.style.display = 'flex';
+            chipsBox.innerHTML = '<span style="font-size:10.5px; color:var(--text-muted); align-self:center;">Co-owners:</span>' +
+              cands.map(c => `<button type="button" class="btn btn-light btn-sm" style="font-size:11px; padding:2px 8px;" onclick="document.getElementById('genName').value=this.dataset.name" data-name="${escHtml(c)}">${escHtml(c)}</button>`).join('');
+          } else {
+            chipsBox.style.display = 'none';
+            chipsBox.innerHTML = '';
+          }
+        }
+
+        lastPdfMurabbaGroups = p.murabbaGroups || [];
+        const locNote = [p.location?.district, p.location?.tehsil, p.location?.patwar, p.location?.village].filter(Boolean).map(escHtml).join(' / ');
+        const feeText = data.charged > 0 ? `₹${data.charged} deducted` : 'Monthly Pass (₹0)';
+        let html = `✅ <strong>Auto-filled from ${escHtml(file.name)}</strong> (${feeText}). Please review details, select Crop &amp; Sowing Date, and click <strong>"Add to List"</strong>.`;
+        if (locNote) {
+          html += `<div style="margin-top:4px; color:#334155;">📌 PDF Location Reference: <strong>${locNote}</strong></div>`;
+        }
+        if (lastPdfMurabbaGroups.length > 1) {
+          html += `<div style="margin-top:6px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;"><span>Multiple Murabbas found:</span>` +
+            lastPdfMurabbaGroups.map((g, idx) => `<button type="button" class="btn btn-light btn-sm" style="font-size:11px; padding:2px 8px;" onclick="applyPdfMurabbaGroup(${idx})">Murabba ${escHtml(g.murabba)} (${g.count} kilas)</button>`).join('') +
+            `</div>`;
+        }
+        if (statusEl) statusEl.innerHTML = html;
+        checkStatus();
+      } catch (err) {
+        if (statusEl) statusEl.style.display = 'none';
+        appAlert('PDF Auto-Fill failed: ' + err.message, 'Error', 'danger');
+      } finally {
+        if (input) input.value = '';
+        if (btn) { btn.disabled = false; btn.textContent = 'Upload Jamabandi PDF'; }
+      }
+    }
+
     function renderStagedTable() {
       const tbody = document.getElementById('stagedTableBody');
       const t = I18N[currentLang] || I18N.en;
@@ -3168,10 +3352,13 @@
       tbody.innerHTML = stagedRows.map((r, i) => `
         <tr>
           <td style="font-weight:600; color:var(--text-muted); font-size:12px; text-align:center;">${i + 1}</td>
-          <td><input type="text" class="table-input" style="font-weight:700; width:72px;" value="${r.kilaStr}" oninput="updateStagedKila(${i},this.value)"></td>
-          <td><span id="khasraSpan_${i}" class="khasra-chip">${r.khasraNo || '—'}</span></td>
-          <td><input type="text" class="table-input" style="width:100%;" value="${r.name}" oninput="stagedRows[${i}].name=this.value;stagedRows[${i}].farmerName=this.value;"></td>
-          <td><input type="text" class="table-input" style="width:68px;" value="${r.khataNo}" oninput="stagedRows[${i}].khataNo=this.value"></td>
+          <td><input type="text" class="table-input" style="font-weight:700; width:72px;" value="${escHtml(r.kilaStr)}" oninput="updateStagedKila(${i},this.value)"></td>
+          <td><span id="khasraSpan_${i}" class="khasra-chip">${escHtml(r.khasraNo || '—')}</span></td>
+          <td>
+            <input type="text" class="table-input" style="width:100%;" value="${escHtml(r.name)}" oninput="stagedRows[${i}].name=this.value;stagedRows[${i}].farmerName=this.value;">
+            ${r.village || r.district ? `<div style="font-size:10px; color:#0369a1; margin-top:2px;">📍 ${escHtml([r.district, r.patwar, r.village].filter(Boolean).join(' › '))}</div>` : ''}
+          </td>
+          <td><input type="text" class="table-input" style="width:68px;" value="${escHtml(r.khataNo)}" oninput="stagedRows[${i}].khataNo=this.value"></td>
           <td style="text-align:center;"><button class="btn-ghost-danger" title="${t.thDelete}" onclick="deleteStagedRow(${i})">&times;</button></td>
         </tr>
       `).join('');
@@ -3259,7 +3446,7 @@
           return `
             <tr>
               <td style="font-size:12px; color:var(--text-muted); text-align:center;">${r.index}</td>
-              <td style="font-weight:600;">${r.name || '—'}</td>
+              <td style="font-weight:600;">${escHtml(r.name || '—')}${r.village || r.district ? `<div style="font-size:10px; font-weight:500; color:#0369a1;">📍 ${escHtml([r.district, r.patwar, r.village].filter(Boolean).join(' › '))}</div>` : ''}</td>
               <td>${r.crop || '—'}</td>
               <td>${r.khata || '—'}</td>
               <td><span class="khasra-chip">${r.khasra || '—'}</span></td>
@@ -3509,8 +3696,13 @@
           let amtColor = '#0f172a';
 
           if (type === 'KILA_DEBIT') {
-            badgeHtml = '<span class="history-badge history-badge-debit">Kila Debit</span>';
-            descText = 'Khasra: ' + (details.khasra || details.kila || '—') + ' | Farmer: ' + (details.farmer || 'Farmer Entry');
+            if (details.feature === 'JAMABANDI_AUTOFILL' || String(details.charge_key || '').startsWith('PDF_')) {
+              badgeHtml = '<span class="history-badge history-badge-debit">📄 Jamabandi PDF</span>';
+              descText = 'Auto-fill PDF' + (details.khata ? ' | Khata: ' + escHtml(details.khata) : '') + (details.farmer ? ' | ' + escHtml(details.farmer) : '');
+            } else {
+              badgeHtml = '<span class="history-badge history-badge-debit">Kila Debit</span>';
+              descText = 'Khasra: ' + escHtml(details.khasra || details.kila || '—') + ' | Farmer: ' + escHtml(details.farmer || 'Farmer Entry');
+            }
             amtText = '-₹' + amount.toFixed(2);
             amtColor = '#dc2626';
           } else if (type === 'WALLET_RECHARGE') {
@@ -3914,8 +4106,8 @@
       }
       localStorage.setItem('onfarm_operator_phone', phone);
 
-      if (!amt || isNaN(amt) || Number(amt) < 500) {
-        appAlert('Minimum wallet recharge amount is ₹500.', 'Minimum ₹500 Required', 'warning');
+      if (!amt || isNaN(amt) || Number(amt) < 100 || Number(amt) > 2000) {
+        appAlert('Wallet recharge amount must be between ₹100 and ₹2,000.', 'Invalid Recharge Amount', 'warning');
         return;
       }
       const d = await (await fetch('/create-payment', {
