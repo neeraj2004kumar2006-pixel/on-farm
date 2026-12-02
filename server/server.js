@@ -228,11 +228,13 @@ app.post('/api/auth/login', async (req, res) => {
           const { data: referrer } = await supabase.from('users').select('id, phone').eq('phone', cleanRef).maybeSingle();
           if (referrer && referrer.id !== user.id) {
             // Save in referrals table
-            await supabase.from('referrals').insert([{
-              referred_user_id: user.id,
-              referrer_user_id: referrer.id,
-              bonus: 25.00,
-            }]).catch(() => {});
+            try {
+              await supabase.from('referrals').insert([{
+                referred_user_id: user.id,
+                referrer_user_id: referrer.id,
+                bonus: 25.00,
+              }]);
+            } catch {}
           }
         }
       }
@@ -720,7 +722,9 @@ app.post('/api/jamabandi/authorize', async (req, res) => {
           message: 'Minimum ₹5 wallet balance required for Jamabandi PDF Auto-Fill.',
         });
       }
-      await supabase.rpc('commit_kila', { p_user: user.id, p_key: effectiveKey }).catch(() => {});
+      try {
+        await supabase.rpc('commit_kila', { p_user: user.id, p_key: effectiveKey });
+      } catch {}
       return res.json({
         ok: true,
         plan: rpcRes.plan || 'WALLET_PAY_PER_KILA',
@@ -1143,11 +1147,13 @@ app.post('/api/admin/user/grant-subscription', requireAdmin, async (req, res) =>
       if (cleanRef.length === 10) {
         const { data: referrer } = await supabase.from('users').select('id, phone').eq('phone', cleanRef).maybeSingle();
         if (referrer && referrer.id !== userId) {
-          await supabase.from('referrals').insert([{
-            referred_user_id: userId,
-            referrer_user_id: referrer.id,
-            bonus: 25.00,
-          }]).catch(() => {});
+          try {
+            await supabase.from('referrals').insert([{
+              referred_user_id: userId,
+              referrer_user_id: referrer.id,
+              bonus: 25.00,
+            }]);
+          } catch {}
         }
       }
     }
