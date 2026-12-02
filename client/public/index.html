@@ -3235,12 +3235,24 @@
       });
     }
 
+    async function readJsonSafe(res) {
+      const txt = await res.text();
+      try {
+        return JSON.parse(txt);
+      } catch {
+        if (res.status === 404) {
+          throw new Error('Background app purana chal raha hai. Kripya On-Farm app ko ek baar band karke Start-OnFarm-App.bat se dubara open karein.');
+        }
+        throw new Error(`Server returned unexpected response (${res.status}).`);
+      }
+    }
+
     async function readPortalLocation() {
       const btn = document.getElementById('btnSyncBrowserLoc');
       if (btn) { btn.disabled = true; btn.textContent = 'Reading...'; }
       try {
         const res = await fetch('/read-portal-location');
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!data.ok || !data.location) {
           appAlert(data.message || 'Could not read location from PMFBY browser.', 'Browser Location', 'warning');
           return;
@@ -3289,7 +3301,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ fileName: file.name, pdfBase64 })
         });
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!res.ok || !data.ok || !data.parsed) {
           if (statusEl) statusEl.style.display = 'none';
           appAlert(data.message || 'Could not extract Jamabandi PDF.', 'Jamabandi PDF', res.status === 402 ? 'warning' : 'danger');
