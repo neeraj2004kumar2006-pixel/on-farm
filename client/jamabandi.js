@@ -1,7 +1,14 @@
 // client/jamabandi.js
-// Extracts Farmer Name, Khata No, Murabba, Kilas/Khasras, and Location from Rajasthan Apna Khata Digital PDFs
+// Extracts Farmer Name, Khata No, Murabba, Kilas/Khasras, and Location from Rajasthan Apna Khata PDFs
+// Includes automatic Chrome/Edge visual render + Tesseract (eng+hin) OCR fallback for CMap-garbled and image PDFs.
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
 const pdfParse = require('pdf-parse/lib/pdf-parse.js');
+const { chromium } = require('playwright');
+const Tesseract = require('tesseract.js');
 
 const DEVANAGARI_DIGITS = '०१२३४५६७८९';
 function normalizeDigits(str) {
@@ -12,11 +19,28 @@ function cleanSpaces(str) {
   return String(str || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/[ \t]+/g, ' ').trim();
 }
 
+function findChromeExecutable(overridePath) {
+  const candidates = [
+    overridePath,
+    process.env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
 function cleanFieldValue(val) {
   return cleanSpaces(val)
     .replace(/^[:\-–|]+/, '')
     .replace(/\s*\(कोड[^)]*\)/gi, '')
-    .replace(/\s+(?:तहसील|जिला|ग्राम|गाँव|मौजा|सम्वत|खाता|पटवार|भू[\-\s]*अभिलेख|निरीक्षक|गिरदावर).*$/i, '')
+    .replace(/\s+(?:तहसील|जिला|ग्राम|गाँव|मौजा|सम्वत|खाता|पटवार|भू[\.\-\s]*अभि(?:लेख|\.)?|भूमि\s*धारक|निरीक्षक|गिरदावर|अंतिम\s*चौसला|आधार\s*संवत|क्षेत्रफल|जमाब[नद]ी).*$/i, '')
+    .replace(/[:\-–|,;]+$/g, '')
     .trim();
 }
 
@@ -25,8 +49,8 @@ function cleanFarmerName(rawLine) {
   // Remove leading label like "काश्तकार का नाम:" then leading serial numbers like "1.", "1)"
   s = s.replace(/^(?:काश्तकार|खातेदार)(?:\s*का\s*नाम)?\s*[:\-–]+\s*/i, '').trim();
   s = s.replace(/^\d+\s*[.)\-:]\s*/, '').trim();
-  // Remove father/husband/caste/address/share suffix (Unicode-safe whitespace boundaries instead of ASCII \b)
-  s = s.replace(/\s+(?:पुत्र|पुत्री|पत्नी|बेवा|विधवा|उर्फ|पिता|पति|जाति|कौम|निवासी|नि\.|हिस्सा|खातेदार|संरक्षक|सरपरस्त|नाबालिग|बालिग|s\/o|w\/o|d\/o|c\/o)(?:\s|$|:|\/|\.)[\s\S]*$/i, '');
+  // Remove father/husband/caste/address/share suffix (includes OCR variants like पत्रि/पत्नि/Uf and trailing hyphens)
+  s = s.replace(/\s+(?:पुत्र|पुत्रि|पुत्री|पत्नी|पत्नि|पत्रि|बेवा|विधवा|उर्फ|पिता|पति|जाति|कौम|निवासी|नि\.|हिस्सा|खातेदार|संरक्षक|सरपरस्त|नाबालिग|बालिग|अ\.विव\.|uf|s\/o|w\/o|d\/o|c\/o)(?:\s|$|:|\/|\.|[-–])[\s\S]*$/i, '');
   // Remove slash guardian pattern if present like "रमेश / मोहन"
   s = s.replace(/\s*\/\s*[\s\S]*$/, '');
   // Remove stray punctuation and numbers
@@ -102,13 +126,13 @@ function parseApnaKhataText(rawText) {
     /(?:तहसील|Tehsil)\s*[:\-–]{1,2}\s*([^\n,|]+)/i,
   ]);
   const girdawar = extractMatch(normalized, [
-    /(?:भू[\-\s]*अभिलेख\s*निरीक्षक\s*वृत्त|निरीक्षक\s*वृत्त|गिरदावर\s*वृत्त|Girdawar(?:\s*Circle)?)\s*[:\-–]{1,2}\s*([^\n,|]+)/i,
+    /(?:भू[\.\-\s]*अभि(?:लेख)?[\.,\s]*नि(?:रीक्षक)?[\.\-\s]*(?:वृत्त|क्षेत्र)|निरीक्षक\s*(?:वृत्त|क्षेत्र)|गिरदावर\s*(?:वृत्त|क्षेत्र)|Girdawar(?:\s*Circle)?)\s*[:\-–]{1,2}\s*([^\n,|]+)/i,
   ]);
   const patwar = extractMatch(normalized, [
     /(?:पटवार\s*(?:हल्का|मण्डल)|Patwar(?:\s*Halka)?)\s*[:\-–]{1,2}\s*([^\n,|]+)/i,
   ]);
   const village = extractMatch(normalized, [
-    /(?:ग्राम\s*(?:का\s*नाम)?|गाँव|मौजा|Village)\s*[:\-–]{1,2}\s*([^\n,|]+)/i,
+    /(?:ग्राम\s*(?:का\s*नाम)?|गाँव|मौजा|Village|^\S{1,3}म\s*का\s*नाम)\s*[:\-–]{1,2}\s*([^\n,|]+)/im,
   ]);
 
   // 2. Khata Number (prefer New Khata)
@@ -131,7 +155,10 @@ function parseApnaKhataText(rawText) {
   const lines = normalized.split('\n').map(l => cleanSpaces(l)).filter(Boolean);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/(?:पुत्र|पत्नी|पुत्री|बेवा|विधवा|s\/o|w\/o|d\/o|हिस्सा|निवासी)/i.test(line) && !/^(?:जिला|तहसील|ग्राम|पटवार|खाता\s*संख्या)/i.test(line)) {
+    if (/^(?:जिला|तहसील|ग्राम|गाँव|मौजा|पटवार|खाता\s*संख्या|भूमि\s*धारक|आवेदक|ई-हस्ताक्षर|प्रपत्र|पृष्ठ)/i.test(line)) {
+      continue;
+    }
+    if (/(?:पुत्र|पुत्रि|पुत्री|पत्नी|पत्नि|पत्रि|बेवा|विधवा|s\/o|w\/o|d\/o|हिस्सा|निवासी|खातेदार|जाति)/i.test(line)) {
       addCandidate(line);
     } else if (/^(?:काश्तकार|खातेदार)(?:\s*का\s*नाम)?\s*[:\-–]/i.test(line)) {
       const after = line.replace(/^(?:काश्तकार|खातेदार)(?:\s*का\s*नाम)?\s*[:\-–]\s*/i, '');
@@ -201,29 +228,53 @@ function parseApnaKhataText(rawText) {
     }
 
     if (!kilas) {
-      let scanText = normalized;
-      const startMatch = normalized.search(/(?:खसरा\s*(?:सं\.?|संख्या)|किला\s*(?:सं\.?|संख्या)|Khasra\s*No)/i);
-      if (startMatch !== -1) {
-        scanText = normalized.slice(startMatch);
-      }
-      const endMatch = scanText.search(/(?:कुल\s*खसरे|कुल\s*रकबा|टिप्पणी|कैफियत|नोट\s*:)/i);
+      const headerMatch = normalized.match(/(?:खसरा\s*(?:सं\.?|संख्या)|खसरा\s+क्षेत्रफल|किला\s*(?:सं\.?|संख्या)|Khasra\s*No)[^\n]*(?:\n\s*संख्या[^\n]*)?/i);
+      const hasTableHeader = Boolean(headerMatch);
+      let scanText = hasTableHeader
+        ? normalized.slice(headerMatch.index + headerMatch[0].length)
+        : normalized;
+
+      const endMatch = scanText.search(/(?:कुल\s*(?:खसरे|खसरा|किता|रकबा)|आवेदक\s*की\s*सूचना|ई-हस्ताक्षर|भूमि\s*प्रकार\s*के\s*अनुसार|नोट\s*[:\-–]|कैफियत\s*[:\-–])/i);
       if (endMatch !== -1) {
         scanText = scanText.slice(0, endMatch);
       }
 
       const khasraSet = new Set();
+      const tableMurabbaMap = new Map();
+      let currentMurabba = murabba || '';
+      let sawKilaPrefix = false;
+
       const scanLines = scanText.split('\n');
       for (const ln of scanLines) {
         const cleanLn = cleanSpaces(ln);
         if (!cleanLn) continue;
-        if (/^(?:जिला|तहसील|ग्राम|पटवार|खाता\s*संख्या|काश्तकार)/i.test(cleanLn)) continue;
+        if (/^(?:जिला|तहसील|ग्राम|गाँव|मौजा|पटवार|खाता\s*संख्या|काश्तकार|प्रपत्र|पृष्ठ)/i.test(cleanLn)) continue;
 
+        // Detect Murabba header lines like "मु.न. 108/64" or OCR variant "HA. 108/64"
+        const muraInlineMatch =
+          cleanLn.match(/^(?:मु\.?\s*न\.?|मु\.?\s*नं\.?|मुरब्बा(?:\s*(?:नं\.?|न\.?|संख्या))?)\s*[:\-–]?\s*(\d{1,5}(?:\/\d{1,3})?)\b/i)
+          || cleanLn.match(/^(?:HA\.?|H\.?A\.?|M\.?N\.?)\s*[:\-–]?\s*(\d{1,5}\/\d{1,3})\b/i);
+        if (muraInlineMatch && muraInlineMatch[1]) {
+          currentMurabba = muraInlineMatch[1].trim();
+          if (!tableMurabbaMap.has(currentMurabba)) {
+            tableMurabbaMap.set(currentMurabba, []);
+          }
+          continue;
+        }
+
+        const hasKilaPrefix = /(?:^|\s)कि\.?\s*न\.?/i.test(cleanLn);
         const hasDecimalArea = /\b\d+\.\d{2,4}\b/.test(cleanLn);
-        if (!hasDecimalArea && startMatch === -1) continue;
+        // OCR sometimes drops the dot on 4-decimal areas (e.g. 0.2529 -> 02529)
+        const hasOcrAreaAndClass = /\b0\d{4}\b/.test(cleanLn) && /(?:अनकमाण्ड|कमाण्ड|नहर|नहरी|बारानी|चाही|सिंचित|असिंचित|3FHHUS|3FHHIUS)/i.test(cleanLn);
+        if (!hasKilaPrefix && !hasDecimalArea && !hasOcrAreaAndClass) continue;
+
+        if (hasKilaPrefix) sawKilaPrefix = true;
 
         const withoutDatesAndAreas = cleanLn
+          .replace(/(?:^|\s)कि\.?\s*न\.?\s*/gi, ' ')
           .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, ' ')
           .replace(/\b\d+\.\d+\b/g, ' ')
+          .replace(/\b0\d{4}\b/g, ' ')
           .replace(/(?:हिस्सा|सम्वत|Samvat)\s*[0-9\-\/]+/gi, ' ');
 
         const tokens = withoutDatesAndAreas.match(/(?<![.\d])\b(\d{1,5}(?:\/\d{1,4})?)\b(?![.\d])/g) || [];
@@ -231,13 +282,46 @@ function parseApnaKhataText(rawText) {
           if (/^20[0-9]{2}$/.test(tok) || /^19[0-9]{2}$/.test(tok)) continue;
           if (khataNo && tok === khataNo && !cleanLn.includes(tok + ' ')) continue;
           khasraSet.add(tok);
+          if (currentMurabba) {
+            if (!tableMurabbaMap.has(currentMurabba)) tableMurabbaMap.set(currentMurabba, []);
+            tableMurabbaMap.get(currentMurabba).push(tok);
+          }
           break;
         }
       }
 
-      if (khasraSet.size > 0) {
-        if (mode === 'canal' && murabba) {
-          // Format 1-25 kilas if table rows under Murabba lacked 18-digit codes
+      if (tableMurabbaMap.size > 0) {
+        const builtGroups = [];
+        for (const [mKey, rawTokens] of tableMurabbaMap.entries()) {
+          const kMains = [];
+          const kSubs = [];
+          for (const tok of rawTokens) {
+            const m = tok.match(/^(\d+)(?:\/(\d+))?$/);
+            if (m && parseInt(m[1], 10) >= 1 && parseInt(m[1], 10) <= 25) {
+              kMains.push(parseInt(m[1], 10));
+              if (m[2]) kSubs.push(tok);
+            }
+          }
+          if (kMains.length > 0) {
+            builtGroups.push({
+              murabba: mKey,
+              kilas: formatKilasCompact(kMains),
+              subKilas: Array.from(new Set(kSubs)).join(', '),
+              count: kMains.length,
+            });
+          }
+        }
+        if (builtGroups.length > 0) {
+          mode = 'canal';
+          murabbaGroups = builtGroups;
+          murabba = builtGroups[0].murabba;
+          kilas = builtGroups[0].kilas;
+          subKilas = builtGroups[0].subKilas;
+        }
+      }
+
+      if (!kilas && khasraSet.size > 0) {
+        if ((mode === 'canal' || sawKilaPrefix) && currentMurabba) {
           const kMains = [];
           const kSubs = [];
           let allValidKila = true;
@@ -251,6 +335,8 @@ function parseApnaKhataText(rawText) {
             }
           }
           if (allValidKila && kMains.length > 0) {
+            mode = 'canal';
+            murabba = currentMurabba;
             kilas = formatKilasCompact(kMains);
             subKilas = Array.from(new Set(kSubs)).join(', ');
           } else {
@@ -275,7 +361,7 @@ function parseApnaKhataText(rawText) {
   return {
     mode,
     farmerName,
-    farmerCandidates: farmerCandidates.slice(0, 8),
+    farmerCandidates: farmerCandidates.slice(0, 30),
     khataNo,
     murabba,
     kilas,
@@ -291,9 +377,123 @@ function parseApnaKhataText(rawText) {
   };
 }
 
-async function parseJamabandiPdfBuffer(buffer) {
-  const data = await pdfParse(buffer);
-  return parseApnaKhataText(data && data.text ? data.text : '');
+async function ocrPdfWithBrowser(buffer, numPages = 1, options = {}) {
+  const executablePath = findChromeExecutable(options.executablePath);
+  if (!executablePath) {
+    const err = new Error('PDF OCR ke liye Chrome ya Microsoft Edge browser nahi mila. Kripya Google Chrome install karein.');
+    err.code = 'OCR_BROWSER_MISSING';
+    throw err;
+  }
+
+  const tempPdfPath = path.join(os.tmpdir(), `onfarm-jamabandi-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
+  const tessCacheDir = path.join(process.env.ONFARM_USER_DATA || os.tmpdir(), 'onfarm-tessdata');
+  fs.mkdirSync(tessCacheDir, { recursive: true });
+  fs.writeFileSync(tempPdfPath, buffer);
+
+  let browser;
+  let worker;
+  try {
+    browser = await chromium.launch({
+      executablePath,
+      headless: true,
+      args: ['--disable-dev-shm-usage'],
+    });
+    const context = await browser.newContext({
+      viewport: { width: 1200, height: 1700 },
+      deviceScaleFactor: 3,
+    });
+
+    worker = await Tesseract.createWorker('eng+hin', 1, {
+      cachePath: tessCacheDir,
+      logger: () => {},
+    });
+
+    const pagesToRead = Math.min(Math.max(Number(numPages) || 1, 1), 5);
+    const fileUrl = pathToFileURL(tempPdfPath).href;
+    const chunks = [];
+
+    for (let p = 1; p <= pagesToRead; p++) {
+      const page = await context.newPage();
+      try {
+        await page.goto(`${fileUrl}#page=${p}&toolbar=0&navpanes=0&scrollbar=0&view=FitH`, {
+          waitUntil: 'load',
+          timeout: 20000,
+        });
+        await page.waitForTimeout(1500);
+        const pngBuffer = await page.screenshot({ type: 'png' });
+        const { data: { text } } = await worker.recognize(pngBuffer);
+        if (text) chunks.push(text);
+      } finally {
+        await page.close().catch(() => {});
+      }
+    }
+
+    await context.close().catch(() => {});
+    return chunks.join('\n');
+  } finally {
+    if (worker) await worker.terminate().catch(() => {});
+    if (browser) await browser.close().catch(() => {});
+    if (fs.existsSync(tempPdfPath)) {
+      try { fs.unlinkSync(tempPdfPath); } catch {}
+    }
+  }
+}
+
+function extractionScore(res) {
+  if (!res) return 0;
+  let score = 0;
+  if (res.kilas) score += 4;
+  if (res.khataNo) score += 3;
+  if (res.farmerName) score += 2;
+  if (res.location && (res.location.district || res.location.tehsil || res.location.village)) score += 1;
+  return score;
+}
+
+async function parseJamabandiPdfBuffer(buffer, options = {}) {
+  if (!Buffer.isBuffer(buffer) || !buffer.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
+    const err = new Error('Yeh valid PDF file nahi hai. Kripya Apna Khata ki original PDF upload karein.');
+    err.code = 'INVALID_PDF';
+    throw err;
+  }
+
+  let rawText = '';
+  let numPages = 0;
+  try {
+    const data = await pdfParse(buffer);
+    rawText = data && data.text ? data.text : '';
+    numPages = (data && data.numpages) || 1;
+  } catch {
+    // Newer Chrome/scanner PDFs may use compressed XRef streams unsupported by pdf-parse@1.1.1;
+    // let Chrome headless render + OCR handle them cleanly.
+    const pageMatches = buffer.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g);
+    numPages = Math.max(1, pageMatches ? pageMatches.length : 1);
+  }
+
+  let textResult = null;
+  let textErr = null;
+  try {
+    textResult = parseApnaKhataText(rawText);
+    if (textResult.farmerName && textResult.khataNo && textResult.kilas) {
+      return textResult;
+    }
+  } catch (err) {
+    textErr = err;
+  }
+
+  // Fallback to Chrome/Edge 3x visual render + Tesseract eng+hin OCR when:
+  // 1) Pure text extraction failed/threw (scanned PDF, modern XRef PDF, or broken ToUnicode CMap like Nirmala UI)
+  // 2) Core fields (farmerName / khataNo / kilas) were incomplete from raw PDF text
+  const ocrText = await ocrPdfWithBrowser(buffer, numPages, options);
+  try {
+    const ocrResult = parseApnaKhataText(ocrText);
+    if (!textResult || extractionScore(ocrResult) >= extractionScore(textResult)) {
+      return ocrResult;
+    }
+    return textResult;
+  } catch (ocrErr) {
+    if (textResult) return textResult;
+    throw ocrErr || textErr;
+  }
 }
 
 module.exports = {
