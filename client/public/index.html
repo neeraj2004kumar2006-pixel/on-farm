@@ -1812,7 +1812,7 @@
           <div class="account-section">
             <span class="section-micro-label" data-i18n="walletHeading">Available Balance</span>
             <div class="bal-value-row">
-              <span class="bal-value" id="walletBal">₹1.00</span>
+              <span class="bal-value" id="walletBal">₹0.00</span>
               <div style="display: flex; gap: 5px;">
                 <button class="btn btn-sm btn-light" onclick="openHistoryModal()" title="View Deduction & Transaction History" style="display:inline-flex; align-items:center; gap:4px; font-size:11px; padding: 4px 8px;">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
@@ -3639,7 +3639,12 @@
             amtText = '-₹' + amount.toFixed(2);
             amtColor = '#dc2626';
           } else if (type === 'WALLET_RECHARGE') {
-            if (details.is_referral || details.type === 'REFERRAL_BONUS') {
+            if (details.is_welcome_bonus || details.type === 'WELCOME_BONUS') {
+              badgeHtml = '<span class="history-badge history-badge-referral">🎁 Welcome Bonus</span>';
+              descText = details.note || 'New User Welcome Bonus (₹25 Free Credits)';
+              amtText = '+₹' + amount.toFixed(2);
+              amtColor = '#16a34a';
+            } else if (details.is_referral || details.type === 'REFERRAL_BONUS') {
               badgeHtml = '<span class="history-badge history-badge-referral">🎁 Referral Reward</span>';
               descText = details.note || ('₹25 Referral reward for friend\'s Monthly Pass' + (details.referred_phone ? ' (+91 ' + details.referred_phone + ')' : '!'));
               amtText = '+₹' + amount.toFixed(2);
@@ -3894,7 +3899,7 @@
         }
       } else {
         if (title) title.textContent = 'Operator Account Setup';
-        if (desc) desc.textContent = 'Enter your 10-digit mobile number to set up your operator profile.';
+        if (desc) desc.innerHTML = 'Enter your 10-digit mobile number to activate your profile &amp; claim <strong style="color:#15803d;">₹25 Free Welcome Credits</strong>.';
         if (badge) badge.style.display = 'none';
         if (lockNotice) lockNotice.style.display = 'none';
         if (refGroup) refGroup.style.display = 'block';
@@ -3968,7 +3973,11 @@
           closeModal('profileModal');
           checkStatus();
           loadReferralStats();
-          appAlert(`Operator account successfully linked to +91 ${phone}!`, 'Account Linked', 'success');
+          if (data.isNewUser) {
+            appAlert(`Welcome to On-Farm! +91 ${phone} linked & ₹25 Free Welcome Credits added to your wallet.`, '₹25 Free Credits Added', 'success');
+          } else {
+            appAlert(`Operator account successfully linked to +91 ${phone}!`, 'Account Linked', 'success');
+          }
         } else {
           appAlert(data.message || 'Failed to link account.', 'Account Error', 'danger');
         }

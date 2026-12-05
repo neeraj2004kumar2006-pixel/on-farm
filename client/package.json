@@ -41,6 +41,10 @@
       "public/**/*",
       "electron-main.js",
       "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**"
     ]
   },
   "dependencies": {

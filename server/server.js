@@ -204,7 +204,9 @@ app.post('/api/auth/login', async (req, res) => {
 
     if (error) throw error;
 
+    let isNewUser = false;
     if (!user) {
+      isNewUser = true;
       // Auto-register new user — permanently binds HWID to this device!
       const { data: newUser, error: createErr } = await supabase
         .from('users')
@@ -220,6 +222,29 @@ app.post('/api/auth/login', async (req, res) => {
 
       if (createErr) throw createErr;
       user = newUser;
+
+      // Grant ₹25 Free Welcome Credits once to every brand-new operator account
+      const WELCOME_CREDITS = 25.00;
+      await supabase.from('wallets').upsert({
+        user_id: user.id,
+        balance: WELCOME_CREDITS,
+        total_recharged: 0.00,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' });
+
+      try {
+        await supabase.from('transactions').insert([{
+          user_id: user.id,
+          amount: WELCOME_CREDITS,
+          type: 'WALLET_RECHARGE',
+          status: 'COMPLETED',
+          details: {
+            is_welcome_bonus: true,
+            type: 'WELCOME_BONUS',
+            note: 'New User Welcome Bonus (₹25 Free Trial Credits)',
+          },
+        }]);
+      } catch {}
 
       // Handle referral code linking if provided
       if (referralCode) {
@@ -280,6 +305,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     res.json({
       ok: true,
+      isNewUser,
       user: {
         id: user.id,
         name: user.name,
@@ -296,9 +322,11 @@ app.post('/api/auth/login', async (req, res) => {
         expires_at: subs.expires_at,
         is_active: true,
       } : null,
-      message: hasActiveSubscription
-        ? 'Login successful. Active 30-Day Monthly Pass verified.'
-        : `Login successful. Available Wallet Balance: ₹${walletBalance}`,
+      message: isNewUser
+        ? `Welcome to On-Farm! ₹${walletBalance} free welcome credits added to your wallet.`
+        : (hasActiveSubscription
+          ? 'Login successful. Active 30-Day Monthly Pass verified.'
+          : `Login successful. Available Wallet Balance: ₹${walletBalance}`),
     });
   } catch (err) {
     res.status(500).json({ ok: false, message: err.message });
@@ -397,7 +425,18 @@ app.post('/api/pay/verify', async (req, res) => {
       });
 
       if (!applyErr && applyRes && applyRes.ok) {
-        return res.json({ ok: true, status: 'PAID', message: 'Payment successfully verified!' });
+        const { data: txMeta } = await supabase
+          .from('transactions')
+          .select('amount, type')
+          .eq('cashfree_order_id', orderId)
+          .maybeSingle();
+        return res.json({
+          ok: true,
+          status: 'PAID',
+          amount: txMeta ? Number(txMeta.amount) : undefined,
+          plan: txMeta && txMeta.type === 'SUBSCRIPTION_699' ? 'MONTHLY_PASS' : 'WALLET_RECHARGE',
+          message: 'Payment successfully verified!',
+        });
       }
 
       // Safe fallback if RPC not yet migrated
@@ -429,7 +468,13 @@ app.post('/api/pay/verify', async (req, res) => {
           });
         }
       }
-      return res.json({ ok: true, status: 'PAID', message: 'Payment successfully verified!' });
+      return res.json({
+        ok: true,
+        status: 'PAID',
+        amount: tx ? Number(tx.amount) : undefined,
+        plan: tx && tx.type === 'SUBSCRIPTION_699' ? 'MONTHLY_PASS' : 'WALLET_RECHARGE',
+        message: 'Payment successfully verified!',
+      });
     }
 
     res.json({ ok: false, status: orderData.order_status, message: 'Payment is not completed yet.' });
@@ -694,12 +739,14 @@ app.post('/api/kila/refund', async (req, res) => {
  * Authorize & Commit ₹5 fee for Jamabandi Digital PDF Auto-Fill (Free for active Monthly Pass holders)
  */
 app.post('/api/jamabandi/authorize', async (req, res) => {
-  const { userId, hwid, fileHash } = req.body;
+  const { userId, hwid, fileHash, chargeKey } = req.body;
   if (!userId || !hwid) {
     return res.status(400).json({ ok: false, message: 'userId and hwid are required' });
   }
 
-  const effectiveKey = `PDF_${userId}_${String(fileHash || 'doc').slice(0, 12)}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const effectiveKey = (chargeKey && /^PDF_[A-Za-z0-9_-]{8,80}$/.test(String(chargeKey)))
+    ? String(chargeKey)
+    : `PDF_${userId}_${String(fileHash || 'doc').slice(0, 12)}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const PDF_FEE = 5.00;
 
   try {

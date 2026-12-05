@@ -26,6 +26,12 @@ const CLOUD_URL = process.env.ONFARM_CLOUD_URL || 'https://on-farm.vercel.app';
 const SESSION_CACHE_FILE = path.join(RUNTIME_DATA_DIR, 'user-session.json');
 const TX_HISTORY_FILE = path.join(RUNTIME_DATA_DIR, 'transaction_history.json');
 
+function getExcelPath() {
+  return IS_PACKAGED_ASAR
+    ? path.join(RUNTIME_DATA_DIR, 'farmers.xlsx')
+    : path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+}
+
 // Helper to record transaction / deduction locally on operator PC
 function appendLocalTransaction(tx) {
   try {
@@ -49,8 +55,8 @@ function appendLocalTransaction(tx) {
   }
 }
 
-// Restore cached session if available so UI never flashes ₹0
-let initialBalance = 1;
+// Restore cached session if available (unlinked new install starts at ₹0 until profile linked for ₹25 bonus)
+let initialBalance = 0;
 let initialUser = null;
 let initialSubscription = null;
 try {
@@ -399,7 +405,7 @@ async function executeAutomation() {
 
     // 4. Load Excel Sheet
     const ExcelJS = require('exceljs');
-    const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+    const excelPath = getExcelPath();
     if (!fs.existsSync(excelPath)) throw new Error('Application records file (farmers.xlsx) not found. Please save farmer entries first.');
 
     // Pre-flight check: ensure farmers.xlsx is not locked exclusively by MS Excel
@@ -656,7 +662,7 @@ function startControlPanel() {
       }
 
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       const wb = new ExcelJS.Workbook();
       let ws;
 
@@ -734,7 +740,7 @@ function startControlPanel() {
       }
 
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       const wb = new ExcelJS.Workbook();
       let ws;
 
@@ -805,7 +811,7 @@ function startControlPanel() {
   app.get('/get-excel-rows', async (req, res) => {
     try {
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       if (!fs.existsSync(excelPath)) return res.json({ ok: true, rows: [] });
 
       const wb = new ExcelJS.Workbook();
@@ -917,12 +923,14 @@ function startControlPanel() {
         return res.status(400).json({ ok: false, code: parseErr.code || 'PDF_PARSE_ERROR', message: parseErr.message });
       }
 
-      // 2. Authorize & deduct ₹5 (or ₹0 for Monthly Pass) on Cloud Server
+      // 2. Authorize & deduct ₹5 (or ₹0 for Monthly Pass) on Cloud Server (idempotent across retries)
       const fileHash = crypto.createHash('sha256').update(pdfBuffer).digest('hex').slice(0, 12);
+      const pdfChargeKey = `PDF_${state.user.id}_${fileHash}_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
       const authRes = await callCloudWithRetry(() => axios.post(`${CLOUD_URL}/api/jamabandi/authorize`, {
         userId: state.user.id,
         hwid: state.hwid,
         fileHash,
+        chargeKey: pdfChargeKey,
       }, { timeout: 9000 }), 'Jamabandi PDF Auto-Fill');
 
       if (!authRes.data || !authRes.data.ok) {
@@ -980,7 +988,7 @@ function startControlPanel() {
   app.post('/reset-excel', async (req, res) => {
     try {
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       if (!fs.existsSync(excelPath)) return res.json({ ok: true, message: 'No records file found.' });
 
       const wb = new ExcelJS.Workbook();
@@ -1011,7 +1019,7 @@ function startControlPanel() {
   app.post('/clear-all-excel', async (req, res) => {
     try {
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Farmers');
       ws.addRow(['Name', 'Crop', 'SowingDate', 'Ownership', 'KhasraNo', 'KhataNo', 'FarmerName', 'Status', 'Error']);
@@ -1054,7 +1062,7 @@ function startControlPanel() {
       }
 
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       if (!fs.existsSync(excelPath)) {
         return res.status(404).json({ ok: false, message: 'farmers.xlsx not found.' });
       }
@@ -1103,7 +1111,7 @@ function startControlPanel() {
       }
 
       const ExcelJS = require('exceljs');
-      const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+      const excelPath = getExcelPath();
       if (!fs.existsSync(excelPath)) {
         return res.status(404).json({ ok: false, message: 'farmers.xlsx not found.' });
       }
@@ -1193,7 +1201,14 @@ function startControlPanel() {
             subscription: state.subscription,
           }, null, 2));
         } catch {}
-        return res.json({ ok: true, user: state.user, walletBalance: state.walletBalance, subscription: state.subscription });
+        return res.json({
+          ok: true,
+          isNewUser: Boolean(loginRes.data.isNewUser),
+          user: state.user,
+          walletBalance: state.walletBalance,
+          subscription: state.subscription,
+          message: loginRes.data.message,
+        });
       } else {
         return res.status(400).json({ ok: false, message: loginRes.data ? loginRes.data.message : 'Registration failed' });
       }
@@ -1433,7 +1448,7 @@ async function syncUserBalance() {
 async function refreshExcelCounts() {
   try {
     const ExcelJS = require('exceljs');
-    const excelPath = path.join(CLIENT_BASE_DIR, '..', 'form automation', 'farmers.xlsx');
+    const excelPath = getExcelPath();
     if (!fs.existsSync(excelPath)) {
       state.totalRows = 0;
       state.processedCount = 0;

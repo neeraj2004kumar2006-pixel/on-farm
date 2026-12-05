@@ -106,7 +106,7 @@ CREATE OR REPLACE FUNCTION public.handle_new_user_wallet()
 RETURNS TRIGGER AS $$
 BEGIN
     INSERT INTO public.wallets (user_id, balance, total_recharged, total_kilas_processed)
-    VALUES (NEW.id, 0.00, 0.00, 0)
+    VALUES (NEW.id, 25.00, 0.00, 0)
     ON CONFLICT (user_id) DO NOTHING;
     RETURN NEW;
 END;
