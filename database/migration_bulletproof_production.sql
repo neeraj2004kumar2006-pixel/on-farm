@@ -295,7 +295,11 @@ BEGIN
     
     SELECT COALESCE(SUM(amount), 0) INTO v_recharges
     FROM public.transactions
-    WHERE status = 'SUCCESS' AND type = 'WALLET_RECHARGE' AND (details->>'is_referral' IS NULL OR details->>'is_referral' != 'true');
+    WHERE status = 'SUCCESS'
+      AND type = 'WALLET_RECHARGE'
+      AND (details->>'is_referral' IS NULL OR details->>'is_referral' != 'true')
+      AND (details->>'is_welcome_bonus' IS NULL OR details->>'is_welcome_bonus' != 'true')
+      AND (details->>'is_refund' IS NULL OR details->>'is_refund' != 'true');
 
     SELECT COUNT(*), COALESCE(SUM(bonus), 0) INTO v_referral_count, v_referral_rewards
     FROM public.referrals

@@ -233,17 +233,18 @@ app.post('/api/auth/login', async (req, res) => {
       }, { onConflict: 'user_id' });
 
       try {
-        await supabase.from('transactions').insert([{
+        const { error: txErr } = await supabase.from('transactions').insert([{
           user_id: user.id,
           amount: WELCOME_CREDITS,
           type: 'WALLET_RECHARGE',
-          status: 'COMPLETED',
+          status: 'SUCCESS',
           details: {
             is_welcome_bonus: true,
             type: 'WELCOME_BONUS',
             note: 'New User Welcome Bonus (₹25 Free Trial Credits)',
           },
         }]);
+        if (txErr) console.warn('Welcome bonus tx insert warning:', txErr.message);
       } catch {}
 
       // Handle referral code linking if provided
