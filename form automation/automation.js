@@ -117,7 +117,6 @@ async function processRow(sheet, row, page, isLastRow) {
   try {
     checkStop();
     log(`Row shuru: ${row.Name} | KhataNo: ${row.KhataNo}`);
-    await formActions.ensureLocationSelected(page, row);
     const cropSelect = await formActions.selectCrop(page, row.Crop);
 
     checkStop();

@@ -73,11 +73,6 @@ class FarmerSheet {
         FarmerName: this.colIndex['FarmerName'] ? this._cellText(rowNumber, 'FarmerName') : '',
         Status: this._cellText(rowNumber, 'Status').toString().toUpperCase(),
         Error: this._cellText(rowNumber, 'Error'),
-        District: this.colIndex['District'] ? this._cellText(rowNumber, 'District') : '',
-        Tehsil: this.colIndex['Tehsil'] ? this._cellText(rowNumber, 'Tehsil') : '',
-        GirdawarCircle: this.colIndex['GirdawarCircle'] ? this._cellText(rowNumber, 'GirdawarCircle') : '',
-        PatwarHalka: this.colIndex['PatwarHalka'] ? this._cellText(rowNumber, 'PatwarHalka') : '',
-        Village: this.colIndex['Village'] ? this._cellText(rowNumber, 'Village') : '',
       });
     }
     return rows;

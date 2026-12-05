@@ -25,88 +25,6 @@ function parseDate(raw) {
   return new Date(Number(yyyy), Number(mm) - 1, Number(dd));
 }
 
-function normLoc(s) {
-  return String(s || '').trim().replace(/\\s+/g, ' ').toLowerCase();
-}
-
-async function ensureLocationSelected(page, row, log) {
-  const steps = [
-    { key: 'District', selectName: 'INSURANCE District', label: 'District' },
-    { key: 'Tehsil', selectName: 'INSURANCE Tehsil', label: 'Tehsil' },
-    { key: 'GirdawarCircle', selectName: 'INSURANCE GirdawarCircle', label: 'Girdawar Circle' },
-    { key: 'PatwarHalka', selectName: 'INSURANCE PatwarHalka', label: 'Patwar Halka' },
-    { key: 'Village', selectName: 'INSURANCE Village', label: 'Village' },
-  ];
-
-  // 0ms fast-path if no location overrides provided on this row
-  const hasAny = steps.some(s => row[s.key] && String(row[s.key]).trim());
-  if (!hasAny) return;
-
-  let changedAny = false;
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    const wanted = row[step.key] ? String(row[step.key]).trim() : '';
-    if (!wanted) continue;
-
-    const sel = page.locator('select[name="' + step.selectName + '"]').first();
-    if (!(await sel.count())) continue;
-
-    const currentText = await sel.evaluate(el => {
-      const opt = el.options && el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null;
-      return opt ? opt.text.trim() : '';
-    }).catch(() => '');
-
-    // Skip immediately when portal dropdown already matches this row's location
-    if (normLoc(currentText) === normLoc(wanted)) {
-      continue;
-    }
-
-    let matchedLabel = null;
-    for (let attempt = 0; attempt < 25; attempt++) {
-      const opts = await sel.locator('option').allTextContents().catch(() => []);
-      const cleanOpts = opts.map(t => t.trim()).filter(Boolean);
-      matchedLabel = cleanOpts.find(o => normLoc(o) === normLoc(wanted));
-      if (!matchedLabel) {
-        const wantedN = normLoc(wanted);
-        const partial = cleanOpts.filter(o => {
-          const oN = normLoc(o);
-          return oN !== 'select' && (oN.includes(wantedN) || wantedN.includes(oN));
-        });
-        if (partial.length === 1) matchedLabel = partial[0];
-      }
-      if (matchedLabel) break;
-      await page.waitForTimeout(300);
-    }
-
-    if (!matchedLabel) {
-      throw new Error(step.label + ' option "' + wanted + '" portal dropdown me nahi mila.');
-    }
-
-    await sel.selectOption({ label: matchedLabel });
-    changedAny = true;
-    if (log) log('Location updated -> ' + step.label + ': ' + matchedLabel);
-
-    // Wait briefly for child cascading dropdown to populate if a lower level exists
-    const nextStep = steps[i + 1];
-    if (nextStep) {
-      await page.waitForTimeout(350);
-      const nextSel = page.locator('select[name="' + nextStep.selectName + '"]').first();
-      if (await nextSel.count()) {
-        for (let w = 0; w < 20; w++) {
-          const cnt = await nextSel.locator('option').count().catch(() => 0);
-          if (cnt > 1) break;
-          await page.waitForTimeout(250);
-        }
-      }
-    }
-  }
-
-  if (changedAny) {
-    // Allow PMFBY Crop dropdown to refresh after location switch
-    await page.waitForTimeout(500);
-  }
-}
-
 async function selectCrop(page, cropValue, log) {
   const wanted = cropValue.trim();
   for (let attempt = 0; attempt < 15; attempt++) {
@@ -279,7 +197,6 @@ async function clickSubmit(page, log) {
 }
 
 async function processFarmerRow(page, row, isLastRow, log) {
-  await ensureLocationSelected(page, row, log);
   const cropSel = await selectCrop(page, row.Crop, log);
   await selectSowingDate(page, row.SowingDateRaw, log);
   await selectOwnership(page, row.Ownership, cropSel, log);
@@ -302,7 +219,6 @@ async function processFarmerRow(page, row, isLastRow, log) {
 
 module.exports = {
   processFarmerRow,
-  ensureLocationSelected,
   selectCrop,
   selectOwnership,
   selectSowingDate,

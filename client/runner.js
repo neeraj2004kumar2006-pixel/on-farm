@@ -25,52 +25,6 @@ const RUNTIME_DATA_DIR = (IS_PACKAGED_ASAR && process.env.ONFARM_USER_DATA) ? pr
 const CLOUD_URL = process.env.ONFARM_CLOUD_URL || 'https://on-farm.vercel.app';
 const SESSION_CACHE_FILE = path.join(RUNTIME_DATA_DIR, 'user-session.json');
 const TX_HISTORY_FILE = path.join(RUNTIME_DATA_DIR, 'transaction_history.json');
-const PMFBY_LOC_CACHE_FILE = path.join(RUNTIME_DATA_DIR, 'pmfby-locations-cache.json');
-
-function normLocKey(s) {
-  return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-function findCacheBucketKey(obj, wantedKey) {
-  if (!obj || typeof obj !== 'object') return null;
-  if (obj[wantedKey]) return wantedKey;
-  const target = normLocKey(wantedKey);
-  return Object.keys(obj).find(k => normLocKey(k) === target) || null;
-}
-
-function readPmfbyLocationCache() {
-  const empty = { districts: [], tehsils: {}, girdawars: {}, patwars: {}, villages: {}, updatedAt: null };
-  try {
-    if (!fs.existsSync(PMFBY_LOC_CACHE_FILE)) return empty;
-    const raw = JSON.parse(fs.readFileSync(PMFBY_LOC_CACHE_FILE, 'utf8') || '{}');
-    return {
-      districts: Array.isArray(raw.districts) ? raw.districts : [],
-      tehsils: raw.tehsils && typeof raw.tehsils === 'object' ? raw.tehsils : {},
-      girdawars: raw.girdawars && typeof raw.girdawars === 'object' ? raw.girdawars : {},
-      patwars: raw.patwars && typeof raw.patwars === 'object' ? raw.patwars : {},
-      villages: raw.villages && typeof raw.villages === 'object' ? raw.villages : {},
-      updatedAt: raw.updatedAt || null,
-    };
-  } catch {
-    return empty;
-  }
-}
-
-function writePmfbyLocationCache(cache) {
-  try {
-    cache.updatedAt = new Date().toISOString();
-    fs.writeFileSync(PMFBY_LOC_CACHE_FILE, JSON.stringify(cache, null, 2));
-  } catch {}
-}
-
-function upsertCacheList(mapObj, rawKey, list) {
-  if (!rawKey || !Array.isArray(list) || !list.length) return;
-  const clean = Array.from(new Set(list.map(x => String(x || '').trim()).filter(Boolean)));
-  if (!clean.length) return;
-  const existingKey = findCacheBucketKey(mapObj, rawKey);
-  if (existingKey && existingKey !== rawKey) delete mapObj[existingKey];
-  mapObj[rawKey] = clean;
-}
 
 // Helper to record transaction / deduction locally on operator PC
 function appendLocalTransaction(tx) {
@@ -487,11 +441,6 @@ async function executeAutomation() {
           KhataNo: String(row.getCell(colIndex['KhataNo'] || 6).value || '').trim(),
           FarmerName: colIndex['FarmerName'] ? String(row.getCell(colIndex['FarmerName']).value || '').trim() : '',
           Status: status,
-          District: colIndex['District'] ? String(row.getCell(colIndex['District']).value || '').trim() : '',
-          Tehsil: colIndex['Tehsil'] ? String(row.getCell(colIndex['Tehsil']).value || '').trim() : '',
-          GirdawarCircle: colIndex['GirdawarCircle'] ? String(row.getCell(colIndex['GirdawarCircle']).value || '').trim() : '',
-          PatwarHalka: colIndex['PatwarHalka'] ? String(row.getCell(colIndex['PatwarHalka']).value || '').trim() : '',
-          Village: colIndex['Village'] ? String(row.getCell(colIndex['Village']).value || '').trim() : '',
         });
       }
     });
@@ -558,9 +507,6 @@ async function executeAutomation() {
           await formActions.processFarmerRow(page, r, isLastRow, log, deductRes.data.authNonce);
         } else {
           // Fallback default actions
-          if (formActions.ensureLocationSelected) {
-            await formActions.ensureLocationSelected(page, r, log);
-          }
           await formActions.selectCrop(page, r.Crop);
           await formActions.selectSowingDate(page, r.SowingDateRaw);
           await formActions.selectOwnership(page, r.Ownership);
@@ -679,28 +625,6 @@ function parseKilasInput(kilasStr, subKilasStr = '') {
   return result;
 }
 
-function ensureLocationHeaders(ws) {
-  const headerRow = ws.getRow(1);
-  const existing = {};
-  headerRow.eachCell((c, colNum) => {
-    existing[String(c.value || '').trim()] = colNum;
-  });
-  const locCols = ['District', 'Tehsil', 'GirdawarCircle', 'PatwarHalka', 'Village'];
-  let nextCol = Math.max(10, headerRow.cellCount + 1);
-  const colMap = {};
-  for (const name of locCols) {
-    if (existing[name]) {
-      colMap[name] = existing[name];
-    } else {
-      headerRow.getCell(nextCol).value = name;
-      ws.getColumn(nextCol).width = 16;
-      colMap[name] = nextCol;
-      nextCol++;
-    }
-  }
-  return colMap;
-}
-
 function startControlPanel() {
   const app = express();
   app.use(express.json({ limit: '20mb' }));
@@ -741,7 +665,7 @@ function startControlPanel() {
         ws = wb.worksheets[0];
       } else {
         ws = wb.addWorksheet('Farmers');
-        ws.addRow(['Name', 'Crop', 'SowingDate', 'Ownership', 'KhasraNo', 'KhataNo', 'FarmerName', 'Status', 'Error', 'District', 'Tehsil', 'GirdawarCircle', 'PatwarHalka', 'Village']);
+        ws.addRow(['Name', 'Crop', 'SowingDate', 'Ownership', 'KhasraNo', 'KhataNo', 'FarmerName', 'Status', 'Error']);
         ws.getColumn(1).width = 18;
         ws.getColumn(2).width = 24;
         ws.getColumn(3).width = 14;
@@ -754,7 +678,6 @@ function startControlPanel() {
         ws.getColumn(5).numFmt = '@';
         ws.getColumn(6).numFmt = '@';
       }
-      const locCols = ensureLocationHeaders(ws);
 
       for (const r of rows) {
         const addedRow = ws.addRow([
@@ -772,11 +695,6 @@ function startControlPanel() {
         addedRow.getCell(5).numFmt = '@';
         addedRow.getCell(6).value = String(r.khataNo || '').trim();
         addedRow.getCell(6).numFmt = '@';
-        addedRow.getCell(locCols.District).value = String(r.district || '').trim();
-        addedRow.getCell(locCols.Tehsil).value = String(r.tehsil || '').trim();
-        addedRow.getCell(locCols.GirdawarCircle).value = String(r.girdawar || '').trim();
-        addedRow.getCell(locCols.PatwarHalka).value = String(r.patwar || '').trim();
-        addedRow.getCell(locCols.Village).value = String(r.village || '').trim();
       }
 
       await wb.xlsx.writeFile(excelPath);
@@ -893,9 +811,6 @@ function startControlPanel() {
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.readFile(excelPath);
       const ws = wb.worksheets[0];
-      const headerRow = ws.getRow(1);
-      const colIdx = {};
-      headerRow.eachCell((c, colNum) => { colIdx[String(c.value || '').trim()] = colNum; });
       const rows = [];
       let doneCount = 0;
       ws.eachRow((r, i) => {
@@ -912,11 +827,6 @@ function startControlPanel() {
           khata: String(r.getCell(6).value || '').trim(),
           status: st,
           error: String(r.getCell(9).value || '').trim(),
-          district: colIdx['District'] ? String(r.getCell(colIdx['District']).value || '').trim() : '',
-          tehsil: colIdx['Tehsil'] ? String(r.getCell(colIdx['Tehsil']).value || '').trim() : '',
-          girdawar: colIdx['GirdawarCircle'] ? String(r.getCell(colIdx['GirdawarCircle']).value || '').trim() : '',
-          patwar: colIdx['PatwarHalka'] ? String(r.getCell(colIdx['PatwarHalka']).value || '').trim() : '',
-          village: colIdx['Village'] ? String(r.getCell(colIdx['Village']).value || '').trim() : '',
         });
       });
       state.totalRows = rows.length;
@@ -1052,169 +962,6 @@ function startControlPanel() {
       const status = err.response && err.response.status ? err.response.status : 500;
       const msg = (err.response && err.response.data && err.response.data.message) || err.message;
       res.status(status).json({ ok: false, message: msg });
-    }
-  });
-
-  // Read currently selected District/Tehsil/Girdawar/Patwar/Village + option lists from open PMFBY Chrome tab
-  async function extractSelectSnapshot(page, selectName) {
-    return page.evaluate((name) => {
-      const el = document.querySelector(`select[name="${name}"]`);
-      if (!el) return { exists: false, selected: '', options: [] };
-      const opts = Array.from(el.options || [])
-        .map(o => o.text.trim())
-        .filter(t => t && !/^select$/i.test(t));
-      const selOpt = el.selectedIndex >= 0 && el.options[el.selectedIndex] ? el.options[el.selectedIndex].text.trim() : '';
-      const selected = /^select$/i.test(selOpt) ? '' : selOpt;
-      return { exists: true, selected, options: opts };
-    }, selectName).catch(() => ({ exists: false, selected: '', options: [] }));
-  }
-
-  async function selectOptionAndWaitChild(page, parentSelectName, wantedVal, childSelectName) {
-    const parentSnap = await extractSelectSnapshot(page, parentSelectName);
-    if (!parentSnap.exists || !parentSnap.options.length) {
-      return { matched: null, parentOptions: [], childOptions: [] };
-    }
-    const wantedN = normLocKey(wantedVal);
-    let matched = parentSnap.options.find(o => normLocKey(o) === wantedN);
-    if (!matched && wantedN) {
-      const partial = parentSnap.options.filter(o => {
-        const oN = normLocKey(o);
-        return oN.includes(wantedN) || wantedN.includes(oN);
-      });
-      if (partial.length === 1) matched = partial[0];
-    }
-    if (!matched) {
-      return { matched: null, parentOptions: parentSnap.options, childOptions: [] };
-    }
-
-    if (normLocKey(parentSnap.selected) !== normLocKey(matched)) {
-      const prevChild = childSelectName ? await extractSelectSnapshot(page, childSelectName) : { options: [] };
-      const prevSig = prevChild.options.join('|');
-      await page.locator(`select[name="${parentSelectName}"]`).first().selectOption({ label: matched });
-      if (childSelectName) {
-        await page.waitForTimeout(300);
-        for (let w = 0; w < 22; w++) {
-          const curChild = await extractSelectSnapshot(page, childSelectName);
-          const curSig = curChild.options.join('|');
-          if (curChild.options.length > 0 && curSig !== prevSig) break;
-          await page.waitForTimeout(200);
-        }
-      }
-    }
-
-    const childSnap = childSelectName ? await extractSelectSnapshot(page, childSelectName) : { options: [] };
-    return { matched, parentOptions: parentSnap.options, childOptions: childSnap.options };
-  }
-
-  async function getExistingPmfbyFormPage() {
-    if (!browserContext) {
-      const profileDir = IS_PACKAGED_ASAR
-        ? path.join(RUNTIME_DATA_DIR, 'browser-profile')
-        : path.join(CLIENT_BASE_DIR, '..', 'browser-profile');
-      const port = activeCdpPort || readDevToolsActivePort(profileDir) || discoverRunningProfilePort(profileDir);
-      if (!port || !(await isValidCdpPort(port))) return null;
-      await connectBrowser();
-    }
-    const allPages = browserContext ? browserContext.pages() : [];
-    for (const p of allPages) {
-      const url = p.url() || '';
-      if (!url.includes('pmfby.gov.in')) continue;
-      const cnt = await p.locator('select[name="INSURANCE District"]').count().catch(() => 0);
-      if (cnt > 0) return p;
-    }
-    return null;
-  }
-
-  app.get('/pmfby-locations-cache', (req, res) => {
-    res.json({ ok: true, cache: readPmfbyLocationCache() });
-  });
-
-  app.post('/pmfby-locations/sync', async (req, res) => {
-    try {
-      const { district = '', tehsil = '', girdawar = '', patwar = '' } = req.body || {};
-      const page = await getExistingPmfbyFormPage();
-      const cache = readPmfbyLocationCache();
-      if (!page) {
-        return res.json({
-          ok: true,
-          liveSynced: false,
-          cache,
-          message: 'Open PMFBY crop insurance form in browser to fetch live Girdawar/Patwar options.',
-        });
-      }
-
-      const distSnap = await extractSelectSnapshot(page, 'INSURANCE District');
-      if (distSnap.options.length) {
-        cache.districts = Array.from(new Set(distSnap.options));
-      }
-
-      let matchedDist = null;
-      let matchedTeh = null;
-      let matchedGir = null;
-
-      if (district) {
-        const resD = await selectOptionAndWaitChild(page, 'INSURANCE District', district, 'INSURANCE Tehsil');
-        matchedDist = resD.matched;
-        if (matchedDist && resD.childOptions.length) {
-          upsertCacheList(cache.tehsils, matchedDist, resD.childOptions);
-        }
-      }
-      if (matchedDist && tehsil) {
-        const resT = await selectOptionAndWaitChild(page, 'INSURANCE Tehsil', tehsil, 'INSURANCE GirdawarCircle');
-        matchedTeh = resT.matched;
-        if (matchedTeh && resT.childOptions.length) {
-          upsertCacheList(cache.girdawars, `${matchedDist}|${matchedTeh}`, resT.childOptions);
-        }
-      }
-      if (matchedDist && matchedTeh && girdawar) {
-        const resG = await selectOptionAndWaitChild(page, 'INSURANCE GirdawarCircle', girdawar, 'INSURANCE PatwarHalka');
-        matchedGir = resG.matched;
-        if (matchedGir && resG.childOptions.length) {
-          upsertCacheList(cache.patwars, `${matchedDist}|${matchedTeh}|${matchedGir}`, resG.childOptions);
-        }
-      }
-      if (matchedDist && matchedTeh && matchedGir && patwar) {
-        const resP = await selectOptionAndWaitChild(page, 'INSURANCE PatwarHalka', patwar, 'INSURANCE Village');
-        if (resP.matched && resP.childOptions.length) {
-          upsertCacheList(cache.villages, `${matchedDist}|${matchedTeh}|${matchedGir}|${resP.matched}`, resP.childOptions);
-        }
-      }
-
-      writePmfbyLocationCache(cache);
-      res.json({ ok: true, liveSynced: true, cache });
-    } catch (err) {
-      res.status(500).json({ ok: false, message: err.message });
-    }
-  });
-
-  app.get('/read-portal-location', async (req, res) => {
-    try {
-      const page = await getActivePage();
-      const dSnap = await extractSelectSnapshot(page, 'INSURANCE District');
-      const tSnap = await extractSelectSnapshot(page, 'INSURANCE Tehsil');
-      const gSnap = await extractSelectSnapshot(page, 'INSURANCE GirdawarCircle');
-      const pSnap = await extractSelectSnapshot(page, 'INSURANCE PatwarHalka');
-      const vSnap = await extractSelectSnapshot(page, 'INSURANCE Village');
-
-      const loc = {
-        district: dSnap.selected,
-        tehsil: tSnap.selected,
-        girdawar: gSnap.selected,
-        patwar: pSnap.selected,
-        village: vSnap.selected,
-      };
-
-      const cache = readPmfbyLocationCache();
-      if (dSnap.options.length) cache.districts = Array.from(new Set(dSnap.options));
-      if (loc.district && tSnap.options.length) upsertCacheList(cache.tehsils, loc.district, tSnap.options);
-      if (loc.district && loc.tehsil && gSnap.options.length) upsertCacheList(cache.girdawars, `${loc.district}|${loc.tehsil}`, gSnap.options);
-      if (loc.district && loc.tehsil && loc.girdawar && pSnap.options.length) upsertCacheList(cache.patwars, `${loc.district}|${loc.tehsil}|${loc.girdawar}`, pSnap.options);
-      if (loc.district && loc.tehsil && loc.girdawar && loc.patwar && vSnap.options.length) upsertCacheList(cache.villages, `${loc.district}|${loc.tehsil}|${loc.girdawar}|${loc.patwar}`, vSnap.options);
-      writePmfbyLocationCache(cache);
-
-      res.json({ ok: true, location: loc, cache });
-    } catch (err) {
-      res.status(500).json({ ok: false, message: err.message });
     }
   });
 
