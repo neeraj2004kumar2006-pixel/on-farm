@@ -3449,8 +3449,8 @@
         appAlert('Please link your 10-digit mobile number first to get your referral code.', 'Account Required', 'info');
         return;
       }
-      const msg = encodeURIComponent('Bhai On-Farm software use karo PMFBY kile automatic bharne ke liye! Register karte time mera referral mobile number daalna: ' + code + '\nSoftware link: https://on-farm.vercel.app');
-      window.open('https://wa.me/?text=' + msg, '_blank');
+      const text = `*On-Farm – Smart PMFBY & Jamabandi Automation*\n\nAutomate Jamabandi PDF reading and PMFBY Kila/Murabba form filling in seconds.\n\nUse my Referral Code during registration: *${code}*\n\nDownload & updates on our official WhatsApp Channel:\nhttps://whatsapp.com/channel/0029Vb8sLTlLCoX84BI78K3x`;
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
     }
 
     function promptEnterReferral() {
