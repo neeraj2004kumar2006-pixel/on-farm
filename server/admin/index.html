@@ -73,6 +73,8 @@ tr:hover td{background:rgba(255,255,255,.02)}
 .btn{padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:pointer;border:1px solid transparent;white-space:nowrap}
 .btn-pass{background:#1c3a2a;color:#48bb78;border-color:#2f6b4a}
 .btn-pass:hover{background:#38a169;color:#fff}
+.btn-wallet{background:#2d2610;color:#f6e05e;border-color:#685610}
+.btn-wallet:hover{background:#ecc94b;color:#000}
 .btn-hwid{background:#1a2744;color:#90cdf4;border-color:#2b4c7e}
 .btn-hwid:hover{background:#3182ce;color:#fff}
 .btn-blk{background:#2a2010;color:#ecc94b;border-color:#5a4a00}
@@ -394,6 +396,7 @@ function renderUsers(list){
       <td>
         <div class="actions">
           <button class="btn btn-pass" onclick="grantPass('${safeId}','${safePhone}')">Pass</button>
+          <button class="btn btn-wallet" onclick="adjustWallet('${safeId}','${safePhone}',${bal})">Wallet</button>
           <button class="btn btn-hwid" onclick="resetHwid('${safeId}','${safePhone}')">HWID</button>
           <button class="btn btn-blk" onclick="toggleBlock('${safeId}',${!u.is_blocked})">${blkTxt}</button>
           <button class="btn btn-del" onclick="delUser('${safeId}','${safePhone}')">Del</button>
@@ -410,6 +413,17 @@ async function grantPass(id,ph){
   const ref=prompt('Referrer mobile (optional, 10-digit):','');
   const r=await fetch(getUrl()+'/api/admin/user/grant-subscription',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':getKey()},body:JSON.stringify({userId:id,days:+days,referrerPhone:ref||undefined})});
   const d=await r.json();alert(d.message||(d.ok?'Done':'Failed'));load();
+}
+async function adjustWallet(id,ph,curBal){
+  const raw=prompt('Adjust wallet for +91 '+ph+' (Current: ₹'+curBal+')\nEnter amount (+ to add, - to deduct):','');
+  if(raw===null||raw.trim()==='')return;
+  const amt=Number(raw.trim());
+  if(!Number.isFinite(amt)||amt===0){alert('Please enter a valid non-zero amount.');return;}
+  const reason=prompt('Reason (optional):','Admin Wallet Adjustment')||'Admin Wallet Adjustment';
+  const r=await fetch(getUrl()+'/api/admin/user/adjust-wallet',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':getKey()},body:JSON.stringify({userId:id,amount:amt,reason})});
+  const d=await r.json();
+  if(d.ok){alert('Updated balance for +91 '+ph+': ₹'+d.balance);load();}
+  else alert(d.message||'Failed');
 }
 async function resetHwid(id,ph){
   if(!confirm('Reset HWID for +91 '+ph+'?'))return;
