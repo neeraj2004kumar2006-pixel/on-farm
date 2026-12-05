@@ -39,6 +39,7 @@ function cleanFieldValue(val) {
   return cleanSpaces(val)
     .replace(/^[:\-–|]+/, '')
     .replace(/\s*\(कोड[^)]*\)/gi, '')
+    .replace(/(?:खाता\s*संख्या|(?:भूमि|भूिम)\s*धारक|(?:अंतिम|अंितम)\s*चौसला|आधार\s*संवत|भू[\.\-\s]*अभि(?:लेख|\.)?\s*नि(?:रीक्षक)?).*$/i, '')
     .replace(/\s+(?:तहसील|जिला|ग्राम|गाँव|मौजा|सम्वत|खाता|पटवार|भू[\.\-\s]*अभि(?:लेख|\.)?|भूमि\s*धारक|निरीक्षक|गिरदावर|अंतिम\s*चौसला|आधार\s*संवत|क्षेत्रफल|जमाब[नद]ी).*$/i, '')
     .replace(/[:\-–|,;]+$/g, '')
     .trim();
@@ -56,6 +57,7 @@ function cleanFarmerName(rawLine) {
   // Remove stray punctuation and numbers
   s = s.replace(/[0-9:;,|()\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (s.length < 2 || s.length > 60) return '';
+  if (/^(?:यदि|नोट|कुल|प्रपत्र|पृष्ठ|आवेदक|अन्य|सभी|कोई|नहीं|खाता|खसरा|जमाब[नद]ी|विवरण|दिनांक|संख्या|सरकार)$/i.test(s)) return '';
   return s;
 }
 
@@ -201,7 +203,7 @@ function parseApnaKhataText(rawText) {
     kilas = murabbaGroups[0].kilas;
     subKilas = murabbaGroups[0].subKilas;
   } else {
-    const muraLabelMatch = normalized.match(/मुरब्बा\s*(?:नं\.?|न\.?|संख्या)?\s*[:\-–]?\s*(\d{1,5}(?:\/\d{1,3})?)/i);
+    const muraLabelMatch = normalized.match(/मुरब्बा\s*(?:नं\.?|न\.?|संख्या)?\s*[,.;:\-–]?\s*(\d{1,5}(?:\/\d{1,3})?)/i);
     const kilaLabelMatch = normalized.match(/किला\s*(?:नं\.?|न\.?|संख्या)?\s*[:\-–]?\s*([0-9,\s\-\/]+?)(?=\n|कुल|रकबा|हेक्टेयर|$)/i);
 
     if (muraLabelMatch && muraLabelMatch[1]) {
@@ -250,16 +252,25 @@ function parseApnaKhataText(rawText) {
         if (!cleanLn) continue;
         if (/^(?:जिला|तहसील|ग्राम|गाँव|मौजा|पटवार|खाता\s*संख्या|काश्तकार|प्रपत्र|पृष्ठ)/i.test(cleanLn)) continue;
 
-        // Detect Murabba header lines like "मु.न. 108/64" or OCR variant "HA. 108/64"
-        const muraInlineMatch =
-          cleanLn.match(/^(?:मु\.?\s*न\.?|मु\.?\s*नं\.?|मुरब्बा(?:\s*(?:नं\.?|न\.?|संख्या))?)\s*[:\-–]?\s*(\d{1,5}(?:\/\d{1,3})?)\b/i)
-          || cleanLn.match(/^(?:HA\.?|H\.?A\.?|M\.?N\.?)\s*[:\-–]?\s*(\d{1,5}\/\d{1,3})\b/i);
+        // Detect Murabba header lines like "मु.न. 108/64", "मुन, 228/47", or OCR variants "HA. 108/64", "M.N. 228/47"
+        const looksLikeKilaRow = /(?:^|\s)कि\.?\s*न\.?/i.test(cleanLn)
+          || /\b\d+\.\d{2,4}\b/.test(cleanLn)
+          || /(?:खाला|कमाण्ड|अनकमाण्ड|नहर|नहरी|बारानी|चाही|सिंचित|असिंचित|प\.?न\.?|3FHHUS|3FHHIUS)/i.test(cleanLn);
+        let muraInlineMatch =
+          cleanLn.match(/^(?:मु\.?\s*न[ं\.]?|मुन|मुरब्बा(?:\s*(?:नं\.?|न\.?|संख्या))?)[.,;:\-–\s]*(\d{1,5}(?:\/\d{1,3})?)\b/i)
+          || cleanLn.match(/^(?:HA|H\.?A|M\.?N|M\.?No)[.,;:\-–\s]*(\d{1,5}\/\d{1,3})\b/i);
+        if (!muraInlineMatch && !looksLikeKilaRow) {
+          const ocrMura = cleanLn.match(/^\S{1,6}[.,;:\-–]+\s*(\d{2,5}\/\d{1,3})\b/);
+          if (ocrMura && parseInt(ocrMura[1].split('/')[0], 10) > 25) {
+            muraInlineMatch = ocrMura;
+          }
+        }
         if (muraInlineMatch && muraInlineMatch[1]) {
           currentMurabba = muraInlineMatch[1].trim();
           if (!tableMurabbaMap.has(currentMurabba)) {
             tableMurabbaMap.set(currentMurabba, []);
           }
-          continue;
+          if (!looksLikeKilaRow) continue;
         }
 
         const hasKilaPrefix = /(?:^|\s)कि\.?\s*न\.?/i.test(cleanLn);
@@ -307,7 +318,7 @@ function parseApnaKhataText(rawText) {
               murabba: mKey,
               kilas: formatKilasCompact(kMains),
               subKilas: Array.from(new Set(kSubs)).join(', '),
-              count: kMains.length,
+              count: new Set(kMains).size,
             });
           }
         }
@@ -352,7 +363,7 @@ function parseApnaKhataText(rawText) {
     }
   }
 
-  if (!farmerName && !khataNo && !kilas && !murabba) {
+  if ((!farmerName && !khataNo && !kilas && !murabba) || (!khataNo && !kilas && !murabba && !district && !tehsil && !village)) {
     const err = new Error('Is PDF se Jamabandi ka data (Naam, Khata ya Khasra) extract nahi ho paya. Kripya Apna Khata ki original PDF upload karein.');
     err.code = 'NO_DATA_FOUND';
     throw err;
